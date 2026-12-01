@@ -219,6 +219,9 @@ export interface AttnItem {
   /** the imperative the row offers */
   act: string;
   svcKey?: string;
+  /** The exact session that needs a response, including when several agents
+      share the same worktree. */
+  sessionId?: string;
   /** set on rows that came from a Notice — the id to dismiss it by */
   noticeId?: string;
   /** the copyable error text / log tail a failed background op carries */
@@ -270,7 +273,8 @@ export function attentionItems(
           sev: 1,
           kind: "wait",
           wtKey: wt.wtKey,
-          title: "Agent waiting for a decision",
+          sessionId: s.id,
+          title: `${s.title || "Agent"} is waiting for a decision`,
           wt: wt.branch,
           act: "Answer",
         });

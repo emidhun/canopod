@@ -1,0 +1,56 @@
+/* Opt-in Agent terminal chrome. Existing Worktrees keeps its current layout. */
+.cxs-work--compact { --compact-tab-height:32px; --compact-terminal-bg:#15171b; --compact-terminal-bar:#202228; --compact-terminal-line:#30333a; min-width:0; min-height:0; }
+.cxs-work--compact.is-focus { --compact-tab-height:36px; }
+.cxs-work--compact > .compact-terminal-surface { width:100%; min-width:0; min-height:0; background:var(--compact-terminal-bg); }
+.cxs-work--compact .compact-terminal-tabbar {
+  display:flex; align-items:stretch; flex:none; gap:0; height:var(--compact-tab-height); min-height:var(--compact-tab-height); max-height:var(--compact-tab-height);
+  box-sizing:border-box; padding:0; border-bottom:1px solid var(--compact-terminal-line); background:var(--compact-terminal-bar); color:#a9afbb;
+}
+.cxs-work--compact .cxs-sessionlist { align-items:stretch; gap:0; flex:1; min-width:0; padding:0; overflow:auto hidden; scrollbar-width:none; }
+.cxs-work--compact .cxs-sessionlist::-webkit-scrollbar { display:none; }
+.cxs-work--compact .cxs-sessionchip { align-items:stretch; flex:0 1 185px; min-width:95px; max-width:230px; height:100%; border:0; border-right:1px solid var(--compact-terminal-line); border-radius:0; background:transparent; }
+.cxs-work--compact .cxs-sessionchip.is-on { background:#292d35; box-shadow:inset 0 -2px var(--action-primary); }
+.cxs-work--compact .cxs-sessionchip .cxs-sc { flex:1; justify-content:flex-start; min-width:0; height:100%; gap:6px; padding:0 8px; color:#a9afbb; font-size:11px; }
+.cxs-work--compact .cxs-sessionchip.is-on .cxs-sc { color:#e0e4ec; }
+.cxs-work--compact .compact-terminal-tab-title { overflow:hidden; white-space:nowrap; text-overflow:ellipsis; }
+.cxs-work--compact .cxs-sessionstate { display:none; }
+.cxs-work--compact .cxs-sessionclose { align-self:center; flex:none; width:21px; height:22px; margin-right:3px; color:#9098a5; }
+.cxs-work--compact .cxs-sessionadd,
+.cxs-work--compact .compact-terminal-action { flex:none; align-self:center; width:28px; height:26px; min-height:26px; border:0; background:transparent; border-radius:3px; color:#a9afbb; }
+.cxs-work--compact .cxs-sessionadd { margin-left:3px; }
+.cxs-work--compact .compact-terminal-action:last-child { margin-right:4px; }
+.cxs-work--compact .compact-terminal-tabbar button:hover { background:#343842; color:#f0f2f5; }
+.cxs-work--compact .compact-terminal-tabbar button:disabled { opacity:.35; cursor:default; }
+.cxs-work--compact .compact-terminal-tabbar button:focus-visible { outline:2px solid var(--action-primary); outline-offset:-2px; }
+.compact-terminal-leading,.compact-terminal-trailing { display:flex; align-items:center; flex:none; gap:3px; min-width:0; padding:0 4px; }
+.compact-terminal-leading { border-right:1px solid var(--compact-terminal-line); }
+.compact-terminal-trailing { border-left:1px solid var(--compact-terminal-line); }
+.cxs-work--compact .cxs-workbody { flex:1; min-height:0; min-width:0; }
+.cxs-work--compact .compact-terminal-panes { display:flex; flex:1; min-height:0; min-width:0; overflow:hidden; background:var(--compact-terminal-bg); }
+.cxs-work--compact .compact-terminal-pane {
+  position:relative; inset:auto; display:flex; flex-direction:column; min-width:0; min-height:0; width:auto; height:auto; padding:0; overflow:hidden; background:var(--compact-terminal-bg);
+}
+.cxs-work--compact .compact-terminal-pane.hidden { display:none; }
+.cxs-work--compact .compact-terminal-pane > .terminal-session-slot { flex:1; height:auto; min-height:0; }
+/* FitAddon subtracts padding on .xterm itself, not its host. Keep the inset
+   here so the last row/column stays inside the fitted drawable viewport. */
+.cxs-work--compact .compact-terminal-pane .xterm { box-sizing:border-box; height:100%; padding:4px 8px 6px 10px; }
+.cxs-work--compact.is-focus .compact-terminal-pane .xterm { padding-top:2px; }
+.cxs-work--compact .compact-terminal-pane-header { display:flex; align-items:center; flex:none; height:22px; min-height:22px; padding:0 4px 0 7px; border-bottom:1px solid #292d35; background:#1d2026; color:#8c95a3; }
+.cxs-work--compact .compact-terminal-pane.is-active > .compact-terminal-pane-header { background:#253238; color:#b5d6d9; border-bottom-color:#385259; }
+.cxs-work--compact .compact-pane-title { display:flex; align-items:center; gap:5px; flex:1; min-width:0; padding:0; height:100%; border:0; background:transparent; color:inherit; text-align:left; font:10px var(--sans); cursor:pointer; }
+.cxs-work--compact .compact-pane-title span { overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+.cxs-work--compact .compact-terminal-pane-header > .cx-ib { width:19px; height:18px; color:inherit; }
+.cxs-work--compact .compact-terminal-divider { order:1; flex:0 0 5px; min-width:5px; min-height:0; background:#262a32; cursor:col-resize; touch-action:none; outline:none; }
+.cxs-work--compact .compact-terminal-divider[aria-orientation="horizontal"] { min-width:0; min-height:5px; cursor:row-resize; }
+.cxs-work--compact .compact-terminal-divider:hover,.cxs-work--compact .compact-terminal-divider:focus-visible,.cxs-work--compact .compact-terminal-divider.is-dragging { background:var(--action-primary); }
+.cxs-work--compact .compact-terminal-ended { display:flex; align-items:center; justify-content:space-between; flex:none; gap:8px; min-height:29px; padding:3px 8px; border-top:1px solid var(--compact-terminal-line); font-size:10px; color:#9da6b4; background:#1d2026; }
+.cxs-work--compact .compact-terminal-ended .cx-btn { min-height:23px; height:23px; padding:2px 7px; }
+.cxs-work--compact .compact-detached-pane .cxs-empty { flex:1; color:#a9afbb; }
+.compact-terminal-menu-divider { height:1px; margin:5px 0; background:var(--divider); }
+@media(max-width:600px) {
+  .cxs-work--compact .cxs-sessionchip { min-width:88px; max-width:160px; }
+  .cxs-work--compact .cxs-sessionchip .cxs-sc { padding:0 5px; gap:4px; }
+  .cxs-work--compact .cxs-sessionadd,.cxs-work--compact .compact-terminal-action { width:25px; }
+  .compact-terminal-leading,.compact-terminal-trailing { padding:0 2px; gap:1px; }
+}

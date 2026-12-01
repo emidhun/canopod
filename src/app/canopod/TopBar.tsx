@@ -20,6 +20,7 @@ export function TopBar({
   onRefresh,
   onSettings,
   attnRef,
+  onAgentMode,
 }: {
   repo: RepoNode | null;
   wt: WorktreeNode | null;
@@ -33,6 +34,7 @@ export function TopBar({
   onSettings: () => void;
   /** shared with AttentionPop so the trigger can close its own popover */
   attnRef?: RefObject<HTMLButtonElement | null>;
+  onAgentMode?: () => void;
 }) {
   // a backgrounded op that failed is as red as a crashed service — both mean
   // something you asked for is not running
@@ -67,6 +69,7 @@ export function TopBar({
       </div>
 
       <div className="cxs-tb-r">
+        {onAgentMode && <button className="cxs-gchip cxs-gchip--agent" onClick={onAgentMode}><Sparkle size={12} /><span>Agent mode</span></button>}
         <button className="cxs-gchip" onClick={onOverview} title="All worktrees  (⌘O)">
           <span className="cx-dot cx-dot--running" />
           <span>{running}</span>

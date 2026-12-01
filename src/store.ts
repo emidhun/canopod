@@ -6,6 +6,7 @@ import type { DiskUsage } from "./ipc";
 import { isLive } from "./types";
 import { genLine, logTime, mockTree } from "./mock";
 import { errText, hasBackend, ipc, on } from "./ipc";
+import { createWorkspacePresentation, setWorkspaceLayout, setWorkspaceTerminalRatio, type WorkspacePresentation } from "./workspace";
 
 const LOG_CAP = 160;
 const CPU_SAMPLES = 7; // the service-detail sparkline shows seven slots
@@ -104,7 +105,16 @@ export interface LaneSession {
   activity?: "busy" | "waiting";
   /** bumped on restart so the pane remounts and creates a fresh PTY */
   gen: number;
+  /** Authoritative Rust execution epoch, distinct from the UI restart key. */
+  backendGeneration?: number;
+  /** Ownership is being released before an explicit restart. */
+  restarting?: boolean;
 }
+
+const findSession = (sessions: Record<string, LaneSession[]>, id: string) =>
+  Object.values(sessions).flat().find(session => session.id === id);
+const restartingSessions = new Set<string>();
+const pendingActivities = new Map<string, { generation: number; state: "busy" | "waiting" }>();
 
 /** Per-worktree id counter. Ids are never reused, so a closed tab's in-flight
     backend events can't be mistaken for a new session under the same id.
@@ -118,9 +128,6 @@ export function nextTermId(wtKey: string, kind: LaneKind): string {
   const n = (termSeq[wtKey] = (termSeq[wtKey] ?? 0) + 1);
   return `${wtKey}::${kind}#${LAUNCH}-${n}`;
 }
-/** wtKey of a session id (a wtKey is a filesystem path — it has no `::`). */
-const wtOf = (termId: string) => termId.slice(0, termId.lastIndexOf("::"));
-
 /** Deterministic, injective window label for a detached terminal (hex of the id's
     UTF-8 bytes) — a lossy replace could collide two worktrees onto one window. */
 export const laneLabel = (id: string) =>
@@ -131,12 +138,13 @@ export const laneLabel = (id: string) =>
 
 /** Close the detached window showing `id`, if one is open. */
 async function closeDetachedWindow(id: string) {
-  if (!hasBackend()) return;
+  if (!hasBackend()) return true;
   try {
     const { WebviewWindow } = await import("@tauri-apps/api/webviewWindow");
     await (await WebviewWindow.getByLabel(laneLabel(id)))?.close();
+    return true;
   } catch {
-    /* the window is already gone — nothing to close */
+    return false;
   }
 }
 
@@ -192,12 +200,19 @@ interface State {
   sessions: Record<string, LaneSession[]>;
   /** focused tab per worktree (wtKey → session id) */
   activeTerm: Record<string, string | null>;
-  openSession: (s: Omit<LaneSession, "running" | "gen">) => void;
+  openSession: (s: Omit<LaneSession, "running" | "gen" | "backendGeneration" | "restarting">) => void;
   closeSession: (id: string) => void;
   /** kill the process but keep the tab (its output stays readable) */
   stopSession: (id: string) => void;
-  restartSession: (id: string) => void;
+  restartSession: (id: string) => Promise<void>;
+  /** Callbacks are bound to the UI generation that created the renderer. */
+  updateTerminalSession: (id: string, gen: number, state: { generation: number; running: boolean }) => void;
+  failTerminalSession: (id: string, gen: number, message: string) => void;
   setActiveTerm: (wtKey: string, id: string) => void;
+  /** Presentation only; these records never own or restore backend processes. */
+  workspaceViews: Record<string, WorkspacePresentation>;
+  setWorkspaceLayout: (wtKey: string, layout: unknown) => void;
+  setWorkspaceTerminalRatio: (wtKey: string, ratio: number) => void;
   /** terminal ids currently shown in a detached window — in the store so the
       placeholder survives a lane remount (worktree switch) */
   detachedTerms: Set<string>;
@@ -411,12 +426,27 @@ export const useStore = create<State>((set, get) => {
     collapsed: false,
     sessions: {},
     activeTerm: {},
+    workspaceViews: {},
+    setWorkspaceLayout: (wtKey, layout) => set(st => ({ workspaceViews: {
+      ...st.workspaceViews,
+      [wtKey]: setWorkspaceLayout(st.workspaceViews[wtKey] ?? createWorkspacePresentation(wtKey), layout),
+    } })),
+    setWorkspaceTerminalRatio: (wtKey, ratio) => set(st => ({ workspaceViews: {
+      ...st.workspaceViews,
+      [wtKey]: setWorkspaceTerminalRatio(st.workspaceViews[wtKey] ?? createWorkspacePresentation(wtKey), ratio),
+    } })),
     scanDisk: (wtKeys, force = false) => {
       // No mock fallback: inventing a size would put a fabricated number in a
       // column whose entire purpose is deciding what to delete.
       if (hasBackend() && wtKeys.length) ipc.scanDiskUsage(wtKeys, force).catch(() => {});
     },
     openSession: (s) => {
+      // Retried UI actions must not create two renderers for one PTY identity.
+      const existing = findSession(get().sessions, s.id);
+      if (existing) {
+        if (existing.wtKey === s.wtKey) get().setActiveTerm(s.wtKey, s.id);
+        return;
+      }
       sessionStartedAt[s.id] = Date.now();
       set((st) => ({
         sessions: { ...st.sessions, [s.wtKey]: [...(st.sessions[s.wtKey] ?? []), { ...s, running: true, gen: 0 }] },
@@ -424,7 +454,9 @@ export const useStore = create<State>((set, get) => {
       }));
     },
     closeSession: (id) => {
-      const wtKey = wtOf(id);
+      const session = findSession(get().sessions, id);
+      if (!session) return;
+      const wtKey = session.wtKey;
       // kill the PTY unconditionally: an "exited" tab may only *look* dead (the
       // command finished but a re-opened session could still hold the id).
       if (hasBackend()) ipc.terminalClose(id).catch(() => {});
@@ -434,6 +466,7 @@ export const useStore = create<State>((set, get) => {
       // detached from the moment it starts.
       if (get().detachedTerms.has(id)) closeDetachedWindow(id);
       delete sessionStartedAt[id];
+      pendingActivities.delete(id);
       set((st) => {
         const prev = st.sessions[wtKey] ?? [];
         const at = prev.findIndex((s) => s.id === id);
@@ -451,36 +484,73 @@ export const useStore = create<State>((set, get) => {
       });
     },
     stopSession: (id) => {
+      const session = findSession(get().sessions, id);
+      if (!session) return;
       // mark first: terminal:exit then knows this was deliberate and stays quiet
       set((st) => ({
         sessions: {
           ...st.sessions,
-          [wtOf(id)]: (st.sessions[wtOf(id)] ?? []).map((s) => (s.id === id ? { ...s, running: false } : s)),
+          [session.wtKey]: (st.sessions[session.wtKey] ?? []).map((s) => (s.id === id ? { ...s, running: false, activity: undefined } : s)),
         },
       }));
       if (hasBackend()) ipc.terminalClose(id).catch(() => {});
     },
-    restartSession: (id) => {
-      sessionStartedAt[id] = Date.now();
-      // A detached tab renders a placeholder inline and its window won't remount
-      // on a `gen` bump, so nothing would actually create the PTY — the tab would
-      // just claim to be running. Re-dock first; the pane then mounts and starts it.
-      if (get().detachedTerms.has(id)) {
-        closeDetachedWindow(id);
-        set((st) => {
+    restartSession: async (id) => {
+      const session = findSession(get().sessions, id);
+      if (!session || restartingSessions.has(id)) return;
+      restartingSessions.add(id);
+      pendingActivities.delete(id);
+      set(st => ({ sessions: { ...st.sessions, [session.wtKey]: st.sessions[session.wtKey].map(s => s.id === id ? { ...s, restarting: true } : s) } }));
+      try {
+        if (get().detachedTerms.has(id) && !await closeDetachedWindow(id))
+          throw new Error("Could not close the detached terminal window");
+        // Await the old execution's closure before a new renderer opens its PTY.
+        if (hasBackend()) await ipc.terminalClose(id);
+        const current = findSession(get().sessions, id);
+        if (!current || current.gen !== session.gen) return;
+        sessionStartedAt[id] = Date.now();
+        set(st => {
           const detachedTerms = new Set(st.detachedTerms);
           detachedTerms.delete(id);
-          return { detachedTerms };
+          return { detachedTerms, sessions: {
+            ...st.sessions,
+            [session.wtKey]: st.sessions[session.wtKey].map(s => s.id === id
+              ? { ...s, running: true, gen: s.gen + 1, backendGeneration: undefined, activity: undefined, restarting: false } : s),
+          } };
         });
-      }
-      set((st) => ({
-        sessions: {
-          ...st.sessions,
-          [wtOf(id)]: (st.sessions[wtOf(id)] ?? []).map((s) => (s.id === id ? { ...s, running: true, gen: s.gen + 1 } : s)),
-        },
-      }));
+      } catch (error) {
+        set(st => ({ sessions: { ...st.sessions, [session.wtKey]: (st.sessions[session.wtKey] ?? []).map(s => s.id === id ? { ...s, restarting: false } : s) } }));
+        get().showToast(`Could not restart ${session.title} — ${errText(error)}`);
+      } finally { restartingSessions.delete(id); }
     },
-    setActiveTerm: (wtKey, id) => set((st) => ({ activeTerm: { ...st.activeTerm, [wtKey]: id } })),
+    updateTerminalSession: (id, gen, state) => {
+      let quickExit: string | undefined;
+      set(st => {
+      const session = findSession(st.sessions, id);
+      if (!session || session.restarting || session.gen !== gen || (session.backendGeneration !== undefined && state.generation < session.backendGeneration)) return st;
+      // Only an explicit restart can make an ended/stopped session run again.
+      const running = session.running && state.running;
+      if (session.running && !running && session.kind === "agent" && sessionStartedAt[id] && Date.now() - sessionStartedAt[id] < QUICK_EXIT_MS)
+        quickExit = `${session.title} exited immediately — check the agent command`;
+      const earlyActivity = pendingActivities.get(id);
+      const activity = running ? earlyActivity?.generation === state.generation ? earlyActivity.state : session.activity : undefined;
+      pendingActivities.delete(id);
+      if (session.backendGeneration === state.generation && session.running === running && session.activity === activity) return st;
+      return { sessions: { ...st.sessions, [session.wtKey]: st.sessions[session.wtKey].map(s => s.id === id
+        ? { ...s, backendGeneration: state.generation, running, activity } : s) } };
+      });
+      if (quickExit) get().showToast(quickExit);
+    },
+    failTerminalSession: (id, gen, message) => {
+      const session = findSession(get().sessions, id);
+      if (!session || session.gen !== gen) return;
+      pendingActivities.delete(id);
+      set(st => ({ sessions: { ...st.sessions, [session.wtKey]: st.sessions[session.wtKey].map(s => s.id === id
+        ? { ...s, running: false, activity: undefined } : s) } }));
+      get().showToast(`${session.title} — ${message}`);
+    },
+    setActiveTerm: (wtKey, id) => set(st => st.sessions[wtKey]?.some(s => s.id === id)
+      ? { activeTerm: { ...st.activeTerm, [wtKey]: id } } : st),
     detachedTerms: new Set(),
     setTermDetached: (id, v) =>
       set((st) => {
@@ -798,10 +868,19 @@ export function getUptimeSec(svcKey: string): number | undefined {
 function reconcile(tree: RepoNode[]) {
   const st = useStore.getState();
   const wts = tree.flatMap((r) => r.worktrees);
+  const keys = new Set(wts.map(w => w.wtKey));
+  const removed = st.tree.flatMap(r => r.worktrees).filter(w => !keys.has(w.wtKey));
+  // Only retire previously confirmed worktrees. Unknown startup sessions must
+  // not be treated as deleted just because the first snapshot has not arrived.
+  for (const wt of removed)
+    for (const session of st.sessions[wt.wtKey] ?? []) useStore.getState().closeSession(session.id);
+  const current = useStore.getState();
+  const sessions = { ...current.sessions }, activeTerm = { ...current.activeTerm }, workspaceViews = { ...current.workspaceViews };
+  for (const wt of removed) { delete sessions[wt.wtKey]; delete activeTerm[wt.wtKey]; delete workspaceViews[wt.wtKey]; }
   const sel = wts.find((w) => w.wtKey === st.selKey) ?? wts[0] ?? null;
   const svcs = sel?.services ?? [];
   const tab = svcs.find((s) => s.svcKey === st.tabSvcKey) ?? svcs.find((s) => isLive(s.status)) ?? svcs[0] ?? null;
-  useStore.setState({ tree, selKey: sel?.wtKey ?? null, tabSvcKey: tab?.svcKey ?? null });
+  useStore.setState({ tree, sessions, activeTerm, workspaceViews, selKey: sel?.wtKey ?? null, tabSvcKey: tab?.svcKey ?? null });
 }
 
 /* hydrate from the Rust backend + subscribe to its events.
@@ -810,16 +889,17 @@ export function initSync(): () => void {
   if (!hasBackend()) return startMockTick();
 
   let disposed = false;
+  let treeRevision = 0;
   const unlisteners: (() => void)[] = [];
-  const track = (p: Promise<() => void>) => p.then((u) => unlisteners.push(u));
+  const track = (p: Promise<() => void>) => p.then(u => disposed ? u() : unlisteners.push(u));
 
   ipc
     .getTree()
-    .then((tree) => !disposed && reconcile(tree))
+    .then((tree) => !disposed && treeRevision === 0 && reconcile(tree))
     .catch((e) => console.error("get_tree failed", e));
   useStore.getState().loadPrefs();
 
-  track(on.treeChanged((tree) => reconcile(tree)));
+  track(on.treeChanged((tree) => { if (!disposed) { treeRevision++; reconcile(tree); } }));
 
   track(
     on.worktreeGit((e) => {
@@ -868,9 +948,11 @@ export function initSync(): () => void {
       // process ended, not that its window closed (that's the tauri://destroyed
       // handler). Clearing it would re-dock and spawn a new inline shell while
       // the detached window is still open.
-      const wtKey = wtOf(e.id);
-      const sess = useStore.getState().sessions[wtKey]?.find((s) => s.id === e.id);
-      if (!sess) return;
+      const sess = findSession(useStore.getState().sessions, e.id);
+      // Hydration establishes the authoritative execution epoch. Until then,
+      // the renderer buffers events and reconciles against the snapshot.
+      if (!sess || sess.backendGeneration === undefined || sess.backendGeneration !== e.generation) return;
+      const wtKey = sess.wtKey;
       // still "running" here means it wasn't a user-initiated stop (which marks
       // the tab first), so a near-instant exit is worth surfacing.
       if (sess.running && sess.kind === "agent") {
@@ -879,7 +961,7 @@ export function initSync(): () => void {
           useStore.getState().showToast(`${sess.title} exited immediately — check the agent command`);
       }
       useStore.setState((st) => ({
-        sessions: { ...st.sessions, [wtKey]: (st.sessions[wtKey] ?? []).map((s) => (s.id === e.id ? { ...s, running: false } : s)) },
+        sessions: { ...st.sessions, [wtKey]: (st.sessions[wtKey] ?? []).map((s) => (s.id === e.id ? { ...s, running: false, activity: undefined } : s)) },
       }));
     }),
   );
@@ -888,7 +970,17 @@ export function initSync(): () => void {
   // direct assignment rather than a reconcile.
   track(
     on.terminalState((e) => {
-      const wtKey = wtOf(e.id);
+      const session = findSession(useStore.getState().sessions, e.id);
+      if (!session?.running || session.restarting) return;
+      if (session.backendGeneration === undefined) {
+        // State events are emitted only on transitions. Retain the newest early
+        // transition until hydration establishes which execution owns it.
+        if ((pendingActivities.get(e.id)?.generation ?? -1) <= e.generation)
+          pendingActivities.set(e.id, { generation: e.generation, state: e.state });
+        return;
+      }
+      if (session.backendGeneration !== e.generation) return;
+      const wtKey = session.wtKey;
       useStore.setState((st) => ({
         sessions: {
           ...st.sessions,
@@ -937,7 +1029,8 @@ export function initSync(): () => void {
   );
 
   const rehydrate = () => {
-    ipc.getTree().then(reconcile).catch(() => {});
+    const revision = ++treeRevision;
+    ipc.getTree().then(tree => { if (!disposed && revision === treeRevision) reconcile(tree); }).catch(() => {});
     const tab = useStore.getState().tabSvcKey;
     if (tab) ipc.getLogs(tab).then((lines) => useStore.setState((st) => ({ logs: { ...st.logs, [tab]: lines } }))).catch(() => {});
   };

@@ -33,8 +33,15 @@ import SwitchBranchModal from "./SwitchBranchModal";
 import UncommittedChangesModal from "./UncommittedChangesModal";
 import Onboarding from "../onboarding/Onboarding";
 import { nudgeFontScale, resetFontScale } from "../appearance";
+import { TerminalWorkspaceProvider } from "./TerminalWorkspace";
+import { workspaceLayoutFromLegacy, workspaceLegacyPanes } from "../workspace";
+import AgentWorkspace, { INITIAL_AGENT_PRESENTATION, type AgentWorkspaceControls } from "./canopod/AgentWorkspace";
 
 export default function App() {
+  return <TerminalWorkspaceProvider><WorkspaceApp /></TerminalWorkspaceProvider>;
+}
+
+function WorkspaceApp() {
   const tree = useStore((s) => s.tree);
   const selKey = useStore((s) => s.selKey);
   const select = useStore((s) => s.select);
@@ -61,10 +68,24 @@ export default function App() {
   const switchBranchEnabled = useStore((s) => s.showSwitchBranch);
 
   const [view, setView] = useState<"wt" | "overview">("wt");
+  const [mode, setMode] = useState<"worktrees" | "agents">("worktrees");
+  const [agentPresentation, setAgentPresentation] = useState(INITIAL_AGENT_PRESENTATION);
+  const agentControls = useRef<AgentWorkspaceControls>(null);
+  const modeSelection = useRef<{ worktrees: string | null; agents: string | null }>({ worktrees: null, agents: null });
+  const changeMode = (next: "worktrees" | "agents", keepSelection = false) => {
+    modeSelection.current[mode] = selKey;
+    const saved = modeSelection.current[next];
+    if (!keepSelection && saved && tree.some(r => r.worktrees.some(w => w.wtKey === saved))) select(saved);
+    setMode(next);
+  };
+  const showWorktrees = (overview = false) => {
+    changeMode("worktrees", true);
+    setView(overview ? "overview" : "wt");
+  };
   // the pane set is the state; a preset is just a named one, so a hand-made
   // combination is as valid as ⌘1–⌘5 and the status bar simply calls it Custom
-  const [panes, setPanes] = useState<PaneKind[]>(() => panesOf("runtime"));
-  const setLayout = (l: LayoutId) => setPanes(panesOf(l));
+  const workspaceViews = useStore(s => s.workspaceViews);
+  const setWorkspaceLayout = useStore(s => s.setWorkspaceLayout);
   const [sideHidden, setSideHidden] = useState(false);
   const [palette, setPalette] = useState(false);
   const [attnOpen, setAttnOpen] = useState(false);
@@ -102,6 +123,17 @@ export default function App() {
     const r = tree[0];
     return r?.worktrees[0] ? { repo: r, wt: r.worktrees[0] } : null;
   }, [tree, selKey]);
+
+  const panes = workspaceLegacyPanes(workspaceViews[sel?.wt.wtKey ?? ""]?.layout ?? workspaceLayoutFromLegacy("runtime"));
+  const setLayout = (layout: LayoutId, wtKey = sel?.wt.wtKey) => {
+    if (!wtKey) return;
+    if (mode === "agents" && !showSettings) {
+      setAgentPresentation(current => ({ ...current, panes: { ...current.panes, [wtKey]: panesOf(layout) } }));
+    } else setWorkspaceLayout(wtKey, layout);
+  };
+  const setPanes = (next: PaneKind[]) => {
+    if (sel) setWorkspaceLayout(sel.wt.wtKey, next);
+  };
 
   // the logs pane merges every service's buffer, so prime them all on switch
   useEffect(() => {
@@ -150,7 +182,7 @@ export default function App() {
       case "watch":
         select(key);
         setView("wt");
-        setLayout("agent");
+        setLayout("agent", key);
         if (a.sessionId) setActiveTerm(key, a.sessionId);
         break;
       case "setup":
@@ -179,7 +211,7 @@ export default function App() {
       case "agent":
         select(key);
         setView("wt");
-        setLayout("agent");
+        setLayout("agent", key);
         launch.startAgent(targetFor(key));
         break;
     }
@@ -189,7 +221,7 @@ export default function App() {
     select(wtKey);
     setView("wt");
     if (want === "terminal") {
-      setLayout("shell");
+      setLayout("shell", wtKey);
       launch.startShell(targetFor(wtKey));
     }
   };
@@ -197,7 +229,7 @@ export default function App() {
   const openTerminalFor = (wtKey: string) => {
     select(wtKey);
     setView("wt");
-    setLayout("shell");
+    setLayout("shell", wtKey);
     // open one only if that worktree has none — naming the target means this
     // works for any worktree, not just the one already selected
     if ((sessions[wtKey] ?? []).every((s) => s.kind !== "shell")) launch.startShell(targetFor(wtKey));
@@ -259,7 +291,10 @@ export default function App() {
     const k = (e: KeyboardEvent) => {
       const el = document.activeElement;
       const typing = /^(INPUT|TEXTAREA)$/.test(el?.tagName ?? "") || (el as HTMLElement | null)?.isContentEditable === true;
-      const action = actionFor(e, bindings);
+      const action = actionFor(e, bindings, showSettings ? "Settings" : mode === "agents" ? "Agent" : "Worktree");
+      const terminalFocused = !!el?.closest(".xterm");
+      // On macOS Control belongs to the shell; Command owns app shortcuts.
+      if (terminalFocused && navigator.platform.toLowerCase().includes("mac") && e.ctrlKey && !e.metaKey) return;
 
       // Escape is fixed and always wins: a remap that stole it would leave
       // modals and the palette with no keyboard dismissal at all.
@@ -294,6 +329,14 @@ export default function App() {
       if (!action) return;
       // The palette owns the keyboard while open, except for its own toggle.
       if (palette && action !== "palette") return;
+      if (mode === "agents" && !showSettings && (action.startsWith("agent-") || action === "toggle-sidebar")) {
+        if (dialogOpen || document.querySelector('[role="menu"], [role="dialog"]') || (typing && !terminalFocused)) return;
+        if (agentControls.current?.runAction(action)) {
+          e.preventDefault();
+          e.stopPropagation();
+        }
+        return;
+      }
 
       switch (action) {
         case "palette":
@@ -324,6 +367,7 @@ export default function App() {
           break;
         case "overview":
           e.preventDefault();
+          if (mode === "agents") { showWorktrees(true); break; }
           setView((v) => (v === "overview" ? "wt" : "overview"));
           break;
         case "switch-branch":
@@ -349,8 +393,11 @@ export default function App() {
 
       }
     };
-    document.addEventListener("keydown", k);
-    return () => document.removeEventListener("keydown", k);
+    // Capture Agent shortcuts before xterm can turn them into process input.
+    // Settings stays on bubble so its keybinding recorder owns capture.
+    const capture = mode === "agents" && !showSettings;
+    document.addEventListener("keydown", k, capture);
+    return () => document.removeEventListener("keydown", k, capture);
   });
 
   /* commands from the menu-bar tray (a separate webview): it shows this window,
@@ -362,7 +409,7 @@ export default function App() {
     const track = (p: Promise<() => void>) => p.then((u) => (dead ? u() : unlisten.push(u)));
     import("@tauri-apps/api/event").then(({ listen }) => {
       track(listen("tray:new-worktree", () => setShowNewWt(true)));
-      track(listen("tray:overview", () => setView("overview")));
+      track(listen("tray:overview", () => { setMode("worktrees"); setView("overview"); }));
       track(listen("tray:settings", () => setShowSettings(true)));
     });
     return () => {
@@ -375,7 +422,7 @@ export default function App() {
 
   return (
     <div className="cxs-shell">
-      <TopBar
+      {(mode === "worktrees" || showSettings) && <TopBar
         repo={showSettings ? null : (sel?.repo ?? null)}
         wt={showSettings || view === "overview" ? null : (sel?.wt ?? null)}
         attn={attn}
@@ -383,13 +430,25 @@ export default function App() {
         agents={agentCount}
         onPalette={() => setPalette(true)}
         onAttn={() => setAttnOpen((a) => !a)}
-        onOverview={() => setView("overview")}
+        onOverview={() => showSettings ? setView("overview") : showWorktrees(true)}
         onRefresh={sync}
         onSettings={() => setShowSettings(true)}
         attnRef={attnRef}
-      />
+        onAgentMode={showSettings ? undefined : () => changeMode("agents")}
+      />}
 
-      <div className="cxs-body">
+      {mode === "agents" && !showSettings ? <AgentWorkspace
+        repo={sel?.repo ?? null} wt={sel?.wt ?? null} tree={tree} na={na} launch={launch}
+        presentation={agentPresentation} onPresentation={setAgentPresentation} controlsRef={agentControls}
+        attnRef={attnRef} attentionCount={attn.length} onSelect={key => goto(key)}
+        onWorktrees={showWorktrees} onNew={() => setShowNewWt(true)} onAddRepo={addRepo}
+        onPalette={() => setPalette(true)} onActivity={() => setAttnOpen(a => !a)}
+        onSync={sync} onSettings={() => setShowSettings(true)} onNext={() => runNext(na)}
+        onEditContext={() => setShowCtx(true)} onOpenService={s => setSvcDetail(s.svcKey)}
+        onDatabase={() => setShowDb(true)} onSetup={() => setShowSetup(true)} onDirty={() => setShowDirty(true)}
+        onSwitchBranch={switchBranchEnabled && sel ? () => setShowSwitchBranch(true) : undefined}
+        onRemove={() => sel && setRemoveWtFor(sel.wt)}
+      /> : <div className="cxs-body">
         {!showSettings && <SidebarNav
           hidden={sideHidden}
           view={view}
@@ -431,6 +490,7 @@ export default function App() {
         ) : (
           na && (
             <WorktreeView
+              key={sel.wt.wtKey}
               wt={sel.wt}
               na={na}
               onNext={() => runNext(na)}
@@ -449,9 +509,9 @@ export default function App() {
             />
           )
         )}
-      </div>
+      </div>}
 
-      <StatusBar
+      {(mode === "worktrees" || showSettings) && <StatusBar
         wt={showSettings ? null : (sel?.wt ?? null)}
         view={showSettings ? "overview" : view}
         attn={attn}
@@ -461,7 +521,7 @@ export default function App() {
         onSwitchBranch={switchBranchEnabled ? () => setShowSwitchBranch(true) : undefined}
         worktreeCount={worktreeCount}
         repoCount={tree.length}
-      />
+      />}
 
       {attnOpen && (
         <AttentionPop
@@ -483,18 +543,22 @@ export default function App() {
               return;
             }
             goto(a.wtKey);
-            if (a.kind === "wait") setLayout("agent");
+            if (a.kind === "wait") {
+              setLayout("agent", a.wtKey);
+              if (a.sessionId) setActiveTerm(a.wtKey, a.sessionId);
+            }
           }}
         />
       )}
 
       {palette && (
         <Palette
+          showLayoutShortcuts={mode === "worktrees"}
           selKey={sel?.wt.wtKey ?? null}
           attn={attn}
           onClose={() => setPalette(false)}
           onSelect={(k) => goto(k)}
-          onOverview={() => setView("overview")}
+          onOverview={() => showWorktrees(true)}
           onAction={(a) => runNext(a)}
           onRunFor={(k) => runNext(null, k)}
           onLayout={(l) => {
