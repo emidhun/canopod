@@ -1,0 +1,532 @@
+/* Terminal-first Agent mode: one workspace bar, one terminal tab row. */
+.compact-management-terminal .iterm-terminal,
+.compact-management-terminal .iterm-terminal > .xterm,
+.compact-management-terminal .xterm-viewport { background:#15171b; }
+:is(.compact-workspace,.compact-management-terminal) {
+  --compact-bar-height:36px;
+  --compact-tab-height:32px;
+  --compact-pane-height:22px;
+}
+:is(.compact-workspace,.compact-management-terminal) .combined-titlebar.compact-titlebar,
+:is(.compact-workspace,.compact-management-terminal).layout-terminal .combined-titlebar.compact-titlebar {
+  display:flex;
+  align-items:center;
+  flex:none;
+  gap:6px;
+  width:100%;
+  height:var(--compact-bar-height);
+  min-height:var(--compact-bar-height);
+  margin:0;
+  padding:3px 8px;
+  border-bottom:1px solid var(--line);
+  background:var(--bg);
+  color:var(--ink);
+  overflow:visible;
+  isolation:isolate;
+}
+:is(.compact-workspace,.compact-management-terminal).layout-terminal .combined-titlebar.compact-titlebar { display:none; }
+:is(.compact-workspace,.compact-management-terminal) .combined-session-bar,
+:is(.compact-workspace,.compact-management-terminal) .combined-session-context,
+:is(.compact-workspace,.compact-management-terminal) .combined-task-progress { display:none!important; }
+:is(.compact-workspace,.compact-management-terminal) .combined-center { min-height:0; }
+:is(.compact-workspace,.compact-management-terminal) .combined-center-content { min-height:0; }
+:is(.compact-workspace,.compact-management-terminal) .combined-statusbar { height:20px; min-height:20px; font-size:9px; }
+:is(.compact-workspace,.compact-management-terminal):not(.layout-workflow) .combined-statusbar { display:none; }
+.compact-titlebar > .spacer { display:block; flex:1; min-width:0; }
+.compact-titlebar > button,
+.compact-titlebar .focus-agent-button,
+.compact-titlebar .compact-layout-select {
+  display:inline-flex;
+  align-items:center;
+  justify-content:center;
+  flex:none;
+  gap:5px;
+  min-height:27px;
+  height:27px;
+  margin:0;
+  padding:4px 7px;
+  border:1px solid transparent;
+  border-radius:4px;
+  background:transparent;
+  color:var(--muted);
+  font:400 11px/1.5 var(--sans);
+  white-space:nowrap;
+}
+.compact-titlebar > button:hover,
+.compact-titlebar .focus-agent-button:hover { color:var(--ink); background:var(--panel); }
+.compact-titlebar > .compact-nav-toggle,
+.compact-titlebar > .compact-command,
+.compact-titlebar > .compact-panel-toggle {
+  width:27px;
+  min-width:27px;
+  padding:5px;
+}
+.compact-titlebar .icon { width:14px; height:14px; flex:none; }
+.compact-titlebar > .compact-task-button {
+  flex:0 1 310px;
+  min-width:70px;
+  max-width:29vw;
+  justify-content:flex-start;
+  padding-left:5px;
+  font-size:12px;
+  font-weight:500;
+  color:var(--ink);
+  overflow:hidden;
+  text-overflow:ellipsis;
+}
+.compact-titlebar .compact-agent-switch {
+  flex:0 1 auto;
+  min-width:0;
+  max-width:260px;
+  padding:4px 6px;
+  border-color:var(--line-soft);
+  color:var(--muted);
+  background:transparent;
+  overflow:hidden;
+  text-overflow:ellipsis;
+}
+.compact-titlebar .compact-agent-switch .provider-mark { width:13px; height:13px; flex:none; font-size:10px; background:transparent; }
+.compact-titlebar .compact-agent-switch small { min-width:0; margin:0; color:var(--faint); font-size:10px; overflow:hidden; text-overflow:ellipsis; }
+.compact-titlebar .compact-layout-select {
+  display:block;
+  width:112px;
+  padding:4px 22px 4px 8px;
+  border-color:var(--line);
+  color:var(--muted);
+  background-color:var(--input);
+  font-size:11px;
+  cursor:pointer;
+}
+.compact-titlebar .compact-layout-select option { background:var(--bg); color:var(--ink); }
+.compact-titlebar .compact-attention {
+  gap:4px;
+  min-width:27px;
+  padding:4px 6px;
+  color:var(--amber);
+  background:var(--amber-soft);
+  font-size:10px;
+}
+.compact-titlebar .compact-attention:hover { color:var(--amber); background:color-mix(in srgb,var(--amber) 12%,var(--amber-soft)); }
+.compact-titlebar .compact-panel-toggle.active,
+.compact-titlebar .compact-panel-toggle[aria-pressed='true'],
+.compact-titlebar .compact-panel-toggle[aria-expanded='true'] { background:var(--accent-soft); color:var(--accent); }
+
+/* Native details menus retain app navigation without a second global header. */
+.compact-app-menu,
+.compact-session-menu {
+  position:relative;
+  flex:none;
+  min-width:0;
+  margin:0;
+  color:var(--ink);
+}
+.compact-app-menu > summary,
+.compact-session-menu > summary {
+  display:flex;
+  align-items:center;
+  justify-content:flex-start;
+  gap:5px;
+  min-width:0;
+  height:27px;
+  min-height:27px;
+  padding:4px 6px;
+  border:1px solid transparent;
+  border-radius:4px;
+  background:transparent;
+  color:inherit;
+  font:500 11px/1.5 var(--sans);
+  list-style:none;
+  cursor:pointer;
+  user-select:none;
+  white-space:nowrap;
+}
+.compact-app-menu > summary::-webkit-details-marker,
+.compact-session-menu > summary::-webkit-details-marker { display:none; }
+.compact-app-menu > summary::marker,
+.compact-session-menu > summary::marker { content:''; }
+.compact-app-menu > summary:hover,
+.compact-session-menu > summary:hover { background:var(--panel); }
+.compact-app-menu[open] > summary,
+.compact-session-menu[open] > summary { background:var(--accent-soft); color:var(--accent); }
+.compact-app-menu > summary > .icon:first-child { color:var(--accent); width:16px; height:16px; }
+.compact-app-menu > summary > .icon:last-child { width:10px; height:10px; }
+.compact-titlebar > .compact-session-menu { flex:0 1 auto; max-width:min(34vw,390px); }
+.compact-session-menu > summary { max-width:100%; overflow:hidden; }
+.compact-session-menu > summary > span,
+.compact-session-menu > summary > strong { min-width:0; overflow:hidden; text-overflow:ellipsis; }
+.compact-session-menu > summary strong { font-size:12px; font-weight:500; }
+.compact-session-menu > summary small { min-width:0; overflow:hidden; text-overflow:ellipsis; font-size:10px; color:var(--muted); }
+.compact-session-menu > summary .session-tab-dot { flex:none; width:5px; height:5px; }
+.compact-session-menu > summary > .icon:last-child { width:10px; height:10px; flex:none; }
+.compact-menu-panel {
+  position:absolute;
+  left:0;
+  top:calc(100% + 6px);
+  z-index:100;
+  display:flex;
+  flex-direction:column;
+  gap:2px;
+  width:278px;
+  max-width:calc(100vw - 20px);
+  max-height:min(520px,calc(100dvh - 82px));
+  overflow:auto;
+  padding:6px;
+  border:1px solid var(--line);
+  border-radius:8px;
+  background:var(--panel);
+  color:var(--ink);
+  box-shadow:0 12px 32px #0005;
+  font:12px/1.5 var(--sans);
+  text-align:left;
+}
+.compact-session-menu > .compact-menu-panel { width:320px; }
+.compact-menu-item {
+  display:flex;
+  align-items:center;
+  justify-content:flex-start;
+  gap:8px;
+  flex:none;
+  width:100%;
+  min-width:0;
+  min-height:33px;
+  margin:0;
+  padding:7px 8px;
+  border:0;
+  border-radius:4px;
+  background:transparent;
+  color:var(--ink);
+  font:400 12px/1.5 var(--sans);
+  text-align:left;
+  white-space:normal;
+  cursor:pointer;
+}
+.compact-menu-item:hover { color:var(--ink); background:var(--raised); }
+.compact-menu-item.active,
+.compact-menu-item[aria-current='page'],
+.compact-menu-item[aria-pressed='true'] { color:var(--accent); background:var(--accent-soft); }
+.compact-menu-item:disabled { opacity:.5; cursor:default; }
+.compact-menu-item.danger { color:var(--red); }
+.compact-menu-item .icon { width:14px; height:14px; flex:none; }
+.compact-menu-item > span:not(.spacer):not(.status):not(.session-tab-dot):not(.provider-mark) { min-width:0; }
+.compact-menu-item .spacer { flex:1; min-width:8px; }
+.compact-menu-item kbd { margin-left:auto; flex:none; padding-left:8px; color:var(--faint); font:10px/1.5 var(--sans); white-space:nowrap; }
+.compact-menu-item small { margin-left:auto; font-size:10px; color:var(--faint); }
+.compact-menu-item .status { margin-left:auto; font-size:9px; padding:2px 4px; white-space:nowrap; }
+.compact-menu-label,
+.compact-menu-heading { display:block; padding:6px 8px 4px; color:var(--faint); font-size:10px; font-weight:500; line-height:1.5; letter-spacing:.04em; text-transform:uppercase; }
+.compact-menu-panel hr,
+.compact-menu-divider,
+.compact-menu-separator { display:block; flex:none; width:auto; height:1px; min-height:1px; margin:5px 3px; padding:0; border:0; background:var(--line); }
+.compact-titlebar button:focus-visible,
+.compact-app-menu > summary:focus-visible,
+.compact-session-menu > summary:focus-visible,
+.compact-menu-item:focus-visible,
+.compact-titlebar select:focus-visible { outline:2px solid var(--accent); outline-offset:1px; }
+
+/* Fit only the drawable terminal; keep its renderer and inset the same color. */
+:is(.compact-workspace,.compact-management-terminal) .iterm-surface { min-height:0; }
+:is(.compact-workspace,.compact-management-terminal) .iterm-toolbar { display:none!important; }
+:is(.compact-workspace,.compact-management-terminal) .iterm-tabbar {
+  display:flex;
+  align-items:stretch;
+  flex:none;
+  gap:0;
+  position:relative;
+  z-index:25;
+  height:var(--compact-tab-height);
+  min-height:var(--compact-tab-height);
+  padding:0;
+  overflow:visible;
+  background:#202228;
+  border-bottom:1px solid #30333a;
+}
+:is(.compact-workspace,.compact-management-terminal) .iterm-tabs {
+  display:flex;
+  align-items:stretch;
+  flex:1;
+  min-width:0;
+  height:100%;
+  padding:0;
+  overflow:auto hidden;
+  scrollbar-width:none;
+}
+:is(.compact-workspace,.compact-management-terminal) .iterm-tabs::-webkit-scrollbar { display:none; }
+:is(.compact-workspace,.compact-management-terminal) .iterm-tab-wrap { display:flex; align-items:stretch; flex:0 1 185px; min-width:95px; max-width:230px; height:100%; }
+:is(.compact-workspace,.compact-management-terminal) .iterm-tab { flex:1; min-width:0; min-height:0; height:100%; gap:6px; padding:5px 9px; font-size:11px; }
+:is(.compact-workspace,.compact-management-terminal) .iterm-tab-label { min-width:0; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+:is(.compact-workspace,.compact-management-terminal) .iterm-tab kbd { font-size:9px; }
+:is(.compact-workspace,.compact-management-terminal) .iterm-tab-close { width:22px; min-width:22px; height:100%; padding:0; font-size:13px; }
+:is(.compact-workspace,.compact-management-terminal) .iterm-new-tab { flex:none; width:26px; min-width:26px; height:100%; min-height:0; padding:0; font-size:16px; }
+:is(.compact-workspace,.compact-management-terminal) .iterm-pane-header {
+  display:flex;
+  flex:none;
+  align-items:center;
+  height:var(--compact-pane-height);
+  min-height:var(--compact-pane-height);
+  padding:0 7px 0 10px;
+  font-size:9px;
+  line-height:1.4;
+}
+:is(.compact-workspace,.compact-management-terminal) .iterm-pane-actions { display:flex; align-items:center; gap:2px; }
+:is(.compact-workspace,.compact-management-terminal) .iterm-pane-actions button { width:20px; min-width:20px; height:19px; min-height:19px; padding:1px 4px; font-size:11px; }
+:is(.compact-workspace,.compact-management-terminal) .iterm-surface.single-pane:not(.zoomed) .iterm-pane-header,
+:is(.compact-workspace,.compact-management-terminal) .iterm-surface:not(.has-splits):not(.zoomed) .iterm-panes > .iterm-pane:only-child > .iterm-pane-header { display:none; }
+:is(.compact-workspace,.compact-management-terminal) .iterm-terminal { --terminal-inset:4px 8px 6px 10px; background:#15171b; }
+:is(.compact-workspace,.compact-management-terminal) .iterm-statusbar { display:flex; height:20px; min-height:20px; padding:0 9px; gap:10px; font-size:9px; }
+:is(.compact-workspace,.compact-management-terminal) .iterm-status-path { min-width:0; flex:0 1 auto; color:#949ba7; font-size:9px; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+:is(.compact-workspace,.compact-management-terminal) .iterm-status-left { flex:1; min-width:0; overflow:hidden; white-space:nowrap; text-overflow:ellipsis; }
+:is(.compact-workspace,.compact-management-terminal) .iterm-status-right { flex:none; gap:8px; }
+:is(.compact-workspace,.compact-management-terminal) .iterm-find { min-height:34px; padding:4px 8px; font-size:11px; }
+
+/* Terminal actions moved into the tab row; additional commands remain in its menu. */
+:is(.compact-workspace,.compact-management-terminal) .iterm-compact-actions,
+:is(.compact-workspace,.compact-management-terminal) .compact-terminal-actions { display:flex; align-items:center; flex:none; gap:1px; padding:2px 3px; margin:0; min-width:0; }
+:is(.compact-workspace,.compact-management-terminal) .iterm-compact-actions > .iterm-action,
+:is(.compact-workspace,.compact-management-terminal) .compact-terminal-actions > .iterm-action {
+  display:inline-flex;
+  align-items:center;
+  justify-content:center;
+  flex:none;
+  width:25px;
+  min-width:25px;
+  height:25px;
+  min-height:25px;
+  padding:3px;
+  border:0;
+  border-radius:3px;
+  background:transparent;
+  color:#a1a8b3;
+  font-size:15px;
+  line-height:1;
+}
+:is(.compact-workspace,.compact-management-terminal) .iterm-compact-actions > .iterm-action:hover { background:#30343c; color:#eff1f4; }
+:is(.compact-workspace,.compact-management-terminal) .iterm-more { position:relative; flex:none; color:#b5bbc5; }
+:is(.compact-workspace,.compact-management-terminal) .iterm-more > summary { display:flex; align-items:center; justify-content:center; width:25px; height:25px; min-height:25px; padding:1px 4px; border-radius:3px; list-style:none; cursor:pointer; font:17px/1 var(--sans); }
+:is(.compact-workspace,.compact-management-terminal) .iterm-more > summary::-webkit-details-marker { display:none; }
+:is(.compact-workspace,.compact-management-terminal) .iterm-more > summary::marker { content:''; }
+:is(.compact-workspace,.compact-management-terminal) .iterm-more > summary:hover,
+:is(.compact-workspace,.compact-management-terminal) .iterm-more[open] > summary { background:#30343c; color:#eff1f4; }
+:is(.compact-workspace,.compact-management-terminal) .iterm-more-menu { position:absolute; right:0; top:calc(100% + 6px); z-index:100; display:flex; flex-direction:column; gap:2px; width:230px; max-width:calc(100vw - 20px); max-height:calc(100dvh - 100px); padding:6px; overflow:auto; border:1px solid #3b404a; border-radius:7px; background:#25282f; color:#d8dde4; box-shadow:0 12px 30px #0007; }
+:is(.compact-workspace,.compact-management-terminal) .iterm-more-menu > button { display:flex; align-items:center; justify-content:flex-start; gap:8px; width:100%; min-height:31px; padding:6px 8px; border:0; border-radius:4px; background:transparent; color:inherit; font:11px/1.5 var(--sans); text-align:left; white-space:normal; }
+:is(.compact-workspace,.compact-management-terminal) .iterm-more-menu > button:hover { background:#343942; color:#fff; }
+:is(.compact-workspace,.compact-management-terminal) .iterm-more-menu > button:focus-visible,
+:is(.compact-workspace,.compact-management-terminal) .iterm-more > summary:focus-visible { outline:2px solid #65cbd0; outline-offset:1px; }
+
+/* Focus keeps app/menu and session controls in the terminal's sole top row. */
+:is(.compact-workspace,.compact-management-terminal) .iterm-workspace-tools,
+:is(.compact-workspace,.compact-management-terminal) .iterm-workspace-trailing { display:flex; align-items:center; flex:none; min-width:0; padding:0 4px; }
+:is(.compact-workspace,.compact-management-terminal) .iterm-workspace-tools:empty,
+:is(.compact-workspace,.compact-management-terminal) .iterm-workspace-trailing:empty { display:none; }
+:is(.compact-workspace,.compact-management-terminal) .compact-focus-tools { display:flex; align-items:center; flex:none; gap:3px; min-width:0; height:100%; color:#d8dde4; }
+:is(.compact-workspace,.compact-management-terminal) .compact-focus-tools .compact-app-menu > summary,
+:is(.compact-workspace,.compact-management-terminal) .compact-focus-tools .compact-session-menu > summary { height:27px; min-height:27px; padding:4px 5px; color:#c6ccd5; }
+:is(.compact-workspace,.compact-management-terminal) .compact-focus-tools .compact-app-menu > summary:hover,
+:is(.compact-workspace,.compact-management-terminal) .compact-focus-tools .compact-session-menu > summary:hover { background:#30343c; }
+:is(.compact-workspace,.compact-management-terminal) .compact-focus-tools .compact-session-menu { max-width:210px; }
+:is(.compact-workspace,.compact-management-terminal) .compact-focus-tools .compact-session-menu > summary { max-width:210px; font-size:11px; }
+:is(.compact-workspace,.compact-management-terminal) .compact-focus-tools .compact-session-menu > summary small { color:#949ba7; }
+:is(.compact-workspace,.compact-management-terminal) .iterm-workspace-trailing > button,
+:is(.compact-workspace,.compact-management-terminal) .compact-focus-tools > button { display:inline-flex; align-items:center; justify-content:center; gap:4px; flex:none; height:27px; min-height:27px; min-width:27px; padding:4px 6px; border:0; border-radius:4px; color:#b8c0cc; background:transparent; font:10px/1.4 var(--sans); }
+:is(.compact-workspace,.compact-management-terminal) .iterm-workspace-trailing > button:hover,
+:is(.compact-workspace,.compact-management-terminal) .compact-focus-tools > button:hover { color:#fff; background:#30343c; }
+:is(.compact-workspace,.compact-management-terminal) .iterm-workspace-trailing .icon,
+:is(.compact-workspace,.compact-management-terminal) .compact-focus-tools .icon { width:13px; height:13px; flex:none; }
+:is(.compact-workspace,.compact-management-terminal).layout-terminal .iterm-tabbar { height:36px; min-height:36px; }
+:is(.compact-workspace,.compact-management-terminal).layout-terminal .iterm-terminal { --terminal-inset:2px 8px 6px 10px; }
+:is(.compact-workspace,.compact-management-terminal) .compact-focus-tools .compact-menu-panel { color:var(--ink); }
+:is(.compact-workspace,.compact-management-terminal) .combined-flow { padding-top:22px; }
+
+@media (max-width:1050px) {
+  .compact-titlebar .compact-agent-switch { max-width:180px; }
+  .compact-titlebar > .compact-session-menu { max-width:30vw; }
+  .compact-titlebar .compact-layout-select { width:101px; }
+  .compact-titlebar .compact-attention { font-size:9px; }
+  :is(.compact-workspace,.compact-management-terminal) .iterm-tab-wrap { flex-basis:165px; }
+}
+@media (max-width:760px) {
+  :is(.compact-workspace,.compact-management-terminal) .combined-titlebar.compact-titlebar {
+    flex-wrap:wrap;
+    height:auto;
+    min-height:68px;
+    padding:4px 7px;
+    gap:3px 5px;
+    align-content:center;
+  }
+  .compact-titlebar > .spacer { display:block; flex:0 0 100%; height:0; min-height:0; }
+  .compact-titlebar > .compact-session-menu { flex:1; min-width:60px; max-width:none; }
+  .compact-titlebar .compact-agent-switch { max-width:175px; }
+  .compact-titlebar .compact-layout-select { margin-left:auto; width:104px; height:26px; min-height:26px; }
+  .compact-titlebar .compact-attention { font-size:10px; height:26px; min-height:26px; }
+  .compact-session-menu > summary strong { font-size:11px; }
+  :is(.compact-workspace,.compact-management-terminal) .iterm-tab kbd { display:none; }
+  :is(.compact-workspace,.compact-management-terminal) .iterm-tab-wrap { flex-basis:145px; min-width:90px; }
+  :is(.compact-workspace,.compact-management-terminal) .iterm-status-left .iterm-status-divider { display:none; }
+  :is(.compact-workspace,.compact-management-terminal) .iterm-status-right { gap:6px; font-size:8px; }
+  :is(.compact-workspace,.compact-management-terminal) .iterm-status-path { max-width:35%; }
+  :is(.compact-workspace,.compact-management-terminal) .compact-focus-tools .compact-session-menu,
+  :is(.compact-workspace,.compact-management-terminal) .compact-focus-tools .compact-session-menu > summary { max-width:115px; }
+  :is(.compact-workspace,.compact-management-terminal) .compact-focus-tools .compact-session-menu > summary small { display:none; }
+}
+@media (max-width:480px) {
+  :is(.compact-workspace,.compact-management-terminal) .combined-titlebar.compact-titlebar { padding-left:6px; padding-right:6px; gap:3px 4px; }
+  .compact-titlebar .compact-agent-switch { max-width:145px; font-size:10px; }
+  .compact-titlebar .compact-agent-switch small { max-width:65px; font-size:9px; }
+  .compact-app-menu > summary { padding:4px; gap:3px; }
+  .compact-app-menu > summary > .icon:last-child { width:9px; }
+  .compact-session-menu > summary { padding-left:4px; padding-right:4px; gap:4px; }
+  .compact-titlebar .compact-session-menu > .compact-menu-panel { left:auto; right:0; width:280px; max-width:calc(100vw - 20px); }
+  .compact-titlebar > .compact-task-button { min-width:60px; max-width:none; font-size:11px; }
+  :is(.compact-workspace,.compact-management-terminal) .iterm-tab-wrap { flex-basis:120px; min-width:75px; }
+  :is(.compact-workspace,.compact-management-terminal) .iterm-tab { font-size:10px; gap:4px; padding:4px 6px; }
+  :is(.compact-workspace,.compact-management-terminal) .iterm-tab-icon { display:none; }
+  :is(.compact-workspace,.compact-management-terminal) .iterm-tab-close { width:18px; min-width:18px; font-size:12px; }
+  :is(.compact-workspace,.compact-management-terminal) .iterm-new-tab { width:23px; min-width:23px; font-size:15px; }
+  :is(.compact-workspace,.compact-management-terminal) .iterm-compact-actions { padding-left:1px; padding-right:1px; gap:0; }
+  :is(.compact-workspace,.compact-management-terminal) .iterm-compact-actions > .iterm-action,
+  :is(.compact-workspace,.compact-management-terminal) .iterm-more > summary { width:23px; min-width:23px; height:25px; min-height:25px; }
+  :is(.compact-workspace,.compact-management-terminal) .iterm-workspace-tools,
+  :is(.compact-workspace,.compact-management-terminal) .iterm-workspace-trailing { padding-left:2px; padding-right:2px; }
+  :is(.compact-workspace,.compact-management-terminal) .compact-focus-tools { gap:1px; }
+  :is(.compact-workspace,.compact-management-terminal) .compact-focus-tools .compact-session-menu,
+  :is(.compact-workspace,.compact-management-terminal) .compact-focus-tools .compact-session-menu > summary { max-width:77px; }
+  :is(.compact-workspace,.compact-management-terminal) .compact-focus-tools .compact-session-menu > .compact-menu-panel { left:-35px; width:290px; }
+  :is(.compact-workspace,.compact-management-terminal) .compact-focus-tools .compact-session-menu > summary { font-size:10px; gap:3px; padding-left:3px; padding-right:3px; }
+  :is(.compact-workspace,.compact-management-terminal) .iterm-workspace-trailing > button,
+  :is(.compact-workspace,.compact-management-terminal) .compact-focus-tools > button { min-width:25px; padding:4px 5px; font-size:0; gap:0; }
+  :is(.compact-workspace,.compact-management-terminal) .iterm-workspace-trailing > button > span,
+  :is(.compact-workspace,.compact-management-terminal) .compact-focus-tools > button > span { display:none; }
+  :is(.compact-workspace,.compact-management-terminal) .iterm-statusbar { padding-left:7px; padding-right:7px; gap:6px; font-size:8px; }
+  :is(.compact-workspace,.compact-management-terminal) .iterm-status-left { max-width:46%; }
+  :is(.compact-workspace,.compact-management-terminal) .iterm-status-path { max-width:28%; font-size:8px; }
+  :is(.compact-workspace,.compact-management-terminal) .iterm-status-right > span:first-child { display:none; }
+  :is(.compact-workspace,.compact-management-terminal) .combined-flow { padding-top:17px; }
+}
+
+
+/* Worktrees keeps its sidebar and commands; only the Terminal view uses this chrome. */
+.app.compact-management-terminal #topbar {
+  display:flex;
+  flex:none;
+  height:36px;
+  min-height:36px;
+  padding:0;
+  border-bottom:0;
+  overflow:visible;
+  z-index:40;
+}
+.compact-management-terminal #topbar > .compact-titlebar {
+  display:flex;
+  align-items:center;
+  flex:1;
+  gap:6px;
+  width:100%;
+  min-width:0;
+  height:36px;
+  min-height:36px;
+  margin:0;
+  padding:3px 8px;
+  border-bottom:1px solid var(--line);
+  background:var(--bg);
+  color:var(--ink);
+  overflow:visible;
+  isolation:isolate;
+}
+.compact-worktree-terminal .wm-header,
+.compact-worktree-terminal .wm-context-strip,
+.compact-worktree-terminal .wm-detail-tabs,
+.compact-worktree-terminal .wm-terminal-controls { display:none!important; }
+.compact-worktree-terminal .wm-main {
+  display:flex;
+  flex-direction:column;
+  flex:1;
+  min-height:0;
+  min-width:0;
+  padding:0;
+  overflow:hidden;
+}
+.compact-worktree-terminal .wm-detail-content {
+  display:flex;
+  flex-direction:column;
+  flex:1;
+  height:100%;
+  min-height:0;
+  min-width:0;
+  padding:0;
+  overflow:hidden;
+}
+.compact-worktree-terminal .wm-terminal-area {
+  display:flex;
+  flex:1;
+  width:100%;
+  height:100%;
+  min-width:0;
+  min-height:0;
+  max-height:none;
+  margin:0;
+  border:0;
+  border-radius:0;
+  overflow:hidden;
+}
+.compact-worktree-terminal .wm-terminal-host {
+  display:flex;
+  flex:1;
+  width:100%;
+  height:100%;
+  min-width:0;
+  min-height:0;
+  background:#15171b;
+}
+.compact-worktree-terminal .wm-terminal-host > .iterm-surface { flex:1; width:100%; height:100%; min-height:0; }
+.compact-worktree-terminal .wm-terminal-area.with-logs > .wm-logs { min-height:0; overflow:hidden; margin:0; }
+.compact-worktree-terminal .wm-terminal-area.with-logs .wm-log-output { min-height:0; overflow:auto; }
+#compact-worktree-view {
+  flex:none;
+  width:128px;
+  height:27px;
+  min-height:27px;
+  padding:4px 20px 4px 8px;
+  margin:0;
+  border:1px solid var(--line);
+  border-radius:4px;
+  background:var(--input);
+  color:var(--muted);
+  font:11px/1.5 var(--sans);
+}
+#compact-worktree-view option { background:var(--bg); color:var(--ink); }
+@media (max-width:760px) {
+  .app.compact-management-terminal #topbar { height:auto; min-height:68px; }
+  .compact-management-terminal #topbar > .compact-titlebar { flex-wrap:wrap; height:auto; min-height:68px; padding:4px 7px; gap:3px 5px; align-content:center; }
+  .compact-management-terminal #compact-worktree-view { margin-left:auto; }
+}
+
+/* Session menus expose the details removed from the terminal's persistent chrome. */
+.compact-menu-heading {
+  display:flex;
+  flex-direction:column;
+  align-items:flex-start;
+  gap:4px;
+  padding:8px 8px 9px;
+  text-transform:none;
+  letter-spacing:0;
+}
+.compact-menu-heading > strong { color:var(--ink); font-size:12px; font-weight:500; line-height:1.5; }
+.compact-menu-heading > small { display:block; color:var(--faint); font-size:10px; font-weight:400; line-height:1.6; overflow-wrap:anywhere; }
+.compact-session-list { display:flex; flex-direction:column; gap:2px; min-width:0; }
+.compact-session-choice { gap:8px; min-height:45px; }
+.compact-session-choice > .session-tab-dot { flex:none; width:5px; height:5px; }
+.compact-session-choice > span:not(.session-tab-dot) { display:flex; flex-direction:column; gap:2px; min-width:0; flex:1; font-size:12px; line-height:1.5; }
+.compact-session-choice > span:not(.session-tab-dot) > small { display:block; margin:0; color:var(--faint); font:9px/1.6 var(--mono); overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+.compact-session-choice > small { flex:none; max-width:80px; margin-left:auto; font-size:10px; line-height:1.5; text-align:right; }
+.compact-progress { display:flex; align-items:center; flex-wrap:wrap; gap:4px; margin:8px 3px 3px; padding:8px; border:1px solid var(--line-soft); border-radius:5px; background:var(--sidebar); color:var(--muted); }
+.compact-progress > .combined-progress-label { flex:0 0 100%; margin:0 0 3px; color:var(--faint); font-size:9px; }
+.compact-progress > .combined-progress-step { gap:3px; font-size:9px; padding:3px 4px; }
+.compact-progress > .combined-progress-count { margin-left:auto; font-size:9px; }
+.compact-progress > .icon,.compact-progress .combined-progress-step .icon { width:9px; height:9px; flex:none; }
+.compact-progress > .spacer { display:none; }
+.compact-worktree-menu .compact-menu-panel > .wm-state { padding:3px 8px 6px; font-size:11px; }
+@media (max-width:480px) {
+  :is(.compact-workspace,.compact-management-terminal) .compact-focus-tools .compact-app-menu > summary > span { display:none; }
+  :is(.compact-workspace,.compact-management-terminal) .compact-focus-tools .compact-session-menu > summary > .compact-task-name,
+  :is(.compact-workspace,.compact-management-terminal) .compact-focus-tools .compact-session-menu > summary > .compact-session-separator { display:none; }
+  :is(.compact-workspace,.compact-management-terminal) .compact-focus-tools .compact-session-menu > summary > strong { flex:none; font-size:10px; }
+}

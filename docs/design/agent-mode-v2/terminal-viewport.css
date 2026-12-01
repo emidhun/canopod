@@ -1,0 +1,19 @@
+/* FitAddon subtracts padding on .xterm, not its parent mount element.
+   Keep the existing responsive inset while measuring only drawable cells. */
+.iterm-terminal {
+  --terminal-inset: 10px 8px 8px 12px;
+  padding: 0;
+}
+
+.iterm-terminal > .xterm {
+  box-sizing: border-box;
+  padding: var(--terminal-inset);
+}
+
+@media (min-width: 1600px) {
+  .iterm-terminal { --terminal-inset: 13px 11px 10px 15px; }
+}
+
+@media (max-width: 650px) {
+  .iterm-terminal { --terminal-inset: 8px 5px 6px 8px; }
+}
