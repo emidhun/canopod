@@ -5,12 +5,13 @@
 // streams bytes both ways. On unmount it disposes the widget but LEAVES the PTY
 // running — switching worktrees or toggling the Agent/Shell tab keeps the shell
 // (and any agent in it) alive; we rehydrate from the backend buffer on return.
-import { useEffect, useRef } from "react";
+import { useEffect, useRef, useState } from "react";
 import { Terminal, type IBufferLine, type ILink } from "@xterm/xterm";
 import { FitAddon } from "@xterm/addon-fit";
 import { terminalRenderer } from "./terminalRenderer";
 import { WebLinksAddon } from "@xterm/addon-web-links";
-import { errText, hasBackend, ipc, on, type TermCfg } from "../ipc";
+import { SearchAddon } from "@xterm/addon-search";
+import { errText, hasBackend, ipc, on, type TermCfg, type TerminalDataEvent, type TerminalSnapshot } from "../ipc";
 import { useStore } from "../store";
 import { bindTerminalImages } from "./terminalImages";
 
@@ -38,31 +39,36 @@ function decode(b64: string): Uint8Array {
   return out;
 }
 
+const FONT_FALLBACK = 'ui-monospace, "SF Mono", Menlo, monospace';
+const FONT_DEFAULT = `"JetBrains Mono Variable", ${FONT_FALLBACK}`;
+const FONT_SIZE_DEFAULT = 12;
+const SCROLLBACK_DEFAULT = 2500;
 const THEME = {
-  background: "#191a1d", // --panel-2
-  foreground: "#cfd1d6",
-  cursor: "#5cc7cd", // --accent
-  cursorAccent: "#191a1d",
-  selectionBackground: "rgba(92,199,205,.25)",
+  background: "#15171b",
+  foreground: "#d5d8df",
+  cursor: "#76d6d1",
+  cursorAccent: "#15171b",
+  selectionBackground: "#3d6266",
+  selectionInactiveBackground: "#303d46",
   // Keep the terminal's ANSI colors explicit. Supplying only black/brightBlack
   // lets renderer/platform defaults vary, which made colored CLI output appear
   // monochrome after the lane theme was introduced.
-  black: "#191a1d",
-  red: "#f07178",
-  green: "#7bd88f",
-  yellow: "#f5c76b",
-  blue: "#82aaff",
-  magenta: "#c792ea",
-  cyan: "#5cc7cd",
-  white: "#cfd1d6",
-  brightBlack: "#7c7e86",
+  black: "#1b1c22",
+  red: "#ef8c7e",
+  green: "#92cda4",
+  yellow: "#e8c486",
+  blue: "#94b5ef",
+  magenta: "#c2a0df",
+  cyan: "#79cdd0",
+  white: "#dfe1e6",
+  brightBlack: "#78808e",
   brightRed: "#ff8f91",
   brightGreen: "#a6e3a1",
   brightYellow: "#ffd580",
   brightBlue: "#9cc3ff",
   brightMagenta: "#e0b7ff",
   brightCyan: "#8ae7eb",
-  brightWhite: "#f4f5f7",
+  brightWhite: "#ffffff",
 };
 
 /* Embedded-shell settings, fetched once per webview and shared by every pane.
@@ -72,30 +78,75 @@ const THEME = {
    behind an IPC round-trip, or remount (and so tear down) live sessions
    whenever settings changed. xterm takes all of these at runtime. */
 let termCfgPromise: Promise<TermCfg | null> | null = null;
+let lastTermCfg: TermCfg | null = null;
+let termCfgRevision = 0;
+const termCfgListeners = new Set<() => void>();
+const APPEARANCE_EVENT = "canopod:terminal-appearance";
+const appearanceOrigin = Math.random().toString(36).slice(2);
+let appearanceListener: Promise<unknown> | null = null;
+function refreshTermCfg() {
+  termCfgRevision++;
+  termCfgPromise = null;
+  for (const refresh of termCfgListeners) refresh();
+}
+function listenForAppearanceChanges() {
+  if (appearanceListener) return;
+  // One subscription per webview, so a Settings save also refreshes detached
+  // terminals. Ignore our own broadcast; its local refresh already happened.
+  appearanceListener = import("@tauri-apps/api/event").then(({ listen }) =>
+    listen<{ origin: string }>(APPEARANCE_EVENT, event => {
+      if (event.payload?.origin !== appearanceOrigin) refreshTermCfg();
+    }),
+  ).catch(() => { appearanceListener = null; });
+}
 function loadTermCfg(): Promise<TermCfg | null> {
   if (!termCfgPromise) {
+    const revision = termCfgRevision;
     termCfgPromise = ipc
       .getSettings()
-      .then((s) => s.embeddedTerminal ?? null)
-      .catch(() => null);
+      .then((s) => {
+        const config = s.embeddedTerminal ?? null;
+        if (revision === termCfgRevision) lastTermCfg = config;
+        return config;
+      })
+      .catch(() => lastTermCfg);
   }
   return termCfgPromise;
 }
-/** Called after a settings save, so the next pane to mount reads fresh values. */
+/** Refresh visual options on mounted panes after save; the PTYs stay attached. */
 export function invalidateTermCfg() {
-  termCfgPromise = null;
+  refreshTermCfg();
+  if (hasBackend()) void import("@tauri-apps/api/event")
+    .then(({ emit }) => emit(APPEARANCE_EVENT, { origin: appearanceOrigin })).catch(() => {});
 }
 
-/** Apply only the fields the user actually set — an unset field keeps the
-    design's own default rather than being overwritten with a magic number. */
+/** Explicit settings win; clearing a field restores its built-in default. */
 function applyTermCfg(term: Terminal, cfg: TermCfg | null) {
-  if (!cfg) return;
-  if (cfg.fontFamily.trim()) term.options.fontFamily = cfg.fontFamily.trim();
-  if (cfg.fontSize > 0) term.options.fontSize = cfg.fontSize;
-  if (cfg.scrollback > 0) term.options.scrollback = cfg.scrollback;
-  if (cfg.cursor === "block" || cfg.cursor === "underline" || cfg.cursor === "bar") term.options.cursorStyle = cfg.cursor;
-  term.options.cursorBlink = cfg.cursorBlink;
+  term.options.fontFamily = cfg?.fontFamily.trim() || FONT_DEFAULT;
+  term.options.fontSize = cfg && cfg.fontSize > 0 ? cfg.fontSize : FONT_SIZE_DEFAULT;
+  term.options.scrollback = cfg && cfg.scrollback > 0 ? cfg.scrollback : SCROLLBACK_DEFAULT;
+  term.options.cursorStyle = cfg && ["block", "underline", "bar"].includes(cfg.cursor) ? cfg.cursor as "block" | "underline" | "bar" : "bar";
+  term.options.cursorBlink = cfg?.cursorBlink ?? true;
 }
+
+export interface TerminalSessionState {
+  generation: number;
+  running: boolean;
+}
+
+const SEARCH_EVENT = "canopod:find-terminal";
+/** Scoped to this webview's visible owner; it never activates another session. */
+export function requestTerminalSearch(id: string) {
+  window.dispatchEvent(new CustomEvent(SEARCH_EVENT, { detail: { id } }));
+}
+const SEARCH_OPTIONS = {
+  regex: false,
+  caseSensitive: false,
+  decorations: {
+    matchBackground: "#354349", activeMatchBackground: "#5c7259",
+    matchOverviewRuler: "#76d6d1", activeMatchColorOverviewRuler: "#e8c486",
+  },
+};
 
 export default function TerminalPane({
   termId,
@@ -103,6 +154,10 @@ export default function TerminalPane({
   hidden,
   command,
   readOnly,
+  attachOnly,
+  expectedGeneration,
+  onSessionState,
+  onSessionError,
 }: {
   termId: string;
   cwd: string;
@@ -114,15 +169,34 @@ export default function TerminalPane({
       one here would re-run `command`, which is exactly what the user didn't
       ask for; input is swallowed since there's nothing to write to. */
   readOnly?: boolean;
+  /** A secondary view must never launch a process if the session has ended. */
+  attachOnly?: boolean;
+  /** A delayed detached view must not acquire a replacement process. */
+  expectedGeneration?: number;
+  onSessionState?: (state: TerminalSessionState) => void;
+  onSessionError?: (message: string) => void;
 }) {
   const hostRef = useRef<HTMLDivElement>(null);
   const termRef = useRef<Terminal | null>(null);
   const rendererRef = useRef<ReturnType<typeof terminalRenderer> | null>(null);
-  const hiddenRef = useRef(hidden);
-  hiddenRef.current = hidden;
   const fitRef = useRef<FitAddon | null>(null);
+  const searchRef = useRef<SearchAddon | null>(null);
+  const searchInputRef = useRef<HTMLInputElement>(null);
+  const [searchOpen, setSearchOpen] = useState(false);
+  const [searchTerm, setSearchTerm] = useState("");
+  const [searchResults, setSearchResults] = useState<{ resultIndex: number; resultCount: number } | null>(null);
+  const visibleRef = useRef(!hidden);
+  const readOnlyRef = useRef(!!readOnly);
+  const sessionStateRef = useRef(onSessionState);
+  const sessionErrorRef = useRef(onSessionError);
+  const sessionRunningRef = useRef(false);
+  const fitVisibleRef = useRef<(() => void) | null>(null);
+  visibleRef.current = !hidden;
+  readOnlyRef.current = !!readOnly;
+  sessionStateRef.current = onSessionState;
+  sessionErrorRef.current = onSessionError;
   const imageInputActive = useRef(false);
-  imageInputActive.current = !hidden && !readOnly;
+  imageInputActive.current = !hidden && !readOnly && sessionRunningRef.current;
 
   useEffect(() => {
     const host = hostRef.current;
@@ -163,15 +237,20 @@ export default function TerminalPane({
         '<div style="padding:14px;font:12.5px var(--mono);color:var(--faint)">Terminal runs in the Canopod desktop app.</div>';
       return;
     }
+    listenForAppearanceChanges();
 
     const term = new Terminal({
-      fontFamily: 'ui-monospace, "SF Mono", "JetBrains Mono", Menlo, monospace',
-      fontSize: 12.5,
-      lineHeight: 1.25,
+      // Select the bundled/custom family only once it is ready. That public
+      // option change also refreshes xterm's initially cached fallback metrics.
+      fontFamily: FONT_FALLBACK,
+      fontSize: FONT_SIZE_DEFAULT,
+      lineHeight: 1.45,
       cursorBlink: true,
+      cursorStyle: "bar",
+      cursorInactiveStyle: "outline",
       theme: THEME,
       allowProposedApi: true,
-      scrollback: 2500,
+      scrollback: SCROLLBACK_DEFAULT,
     });
     const fit = new FitAddon();
     term.loadAddon(fit);
@@ -180,21 +259,44 @@ export default function TerminalPane({
     fitRef.current = fit;
 
     let alive = true;
+    const search = new SearchAddon();
+    term.loadAddon(search);
+    searchRef.current = search;
+    const searchListener = search.onDidChangeResults(result => { if (alive) setSearchResults(result); });
+    let appearanceReady = false;
+    let appearanceRevision = 0;
+    let bellEnabled = false;
     let bellTimer: number | undefined;
-    loadTermCfg().then((cfg) => {
-      if (!alive) return;
+    const refreshAppearance = async () => {
+      const revision = ++appearanceRevision;
+      const cfg = await loadTermCfg();
+      if (!alive || revision !== appearanceRevision) return;
+      appearanceReady = false;
+      const family = cfg?.fontFamily.trim() || FONT_DEFAULT;
+      const size = cfg && cfg.fontSize > 0 ? cfg.fontSize : FONT_SIZE_DEFAULT;
+      try {
+        // Local bundled fonts load offline; unavailable custom fonts naturally
+        // fall back to their CSS stack. No PTY startup waits for this request.
+        await document.fonts?.load(`${size}px ${family}`);
+      } catch { /* The CSS fallback remains usable if loading fails. */ }
+      if (!alive || revision !== appearanceRevision) return;
       applyTermCfg(term, cfg);
-      fit.fit();
-      // xterm dropped `bellStyle`, so the audible/visual bell is ours. A flash
-      // on the pane is the right shape here: a beep from a background worktree
-      // with no visible tab tells you nothing about WHERE it came from.
-      if (cfg?.bell) {
-        term.onBell(() => {
-          host.classList.add("is-bell");
-          window.clearTimeout(bellTimer);
-          bellTimer = window.setTimeout(() => host.classList.remove("is-bell"), 160);
-        });
+      bellEnabled = cfg?.bell ?? false;
+      if (!bellEnabled) {
+        window.clearTimeout(bellTimer);
+        host.classList.remove("is-bell");
       }
+      appearanceReady = true;
+      fitVisibleRef.current?.();
+    };
+    termCfgListeners.add(refreshAppearance);
+    void refreshAppearance();
+    // Install once so a live settings save can enable AND disable the flash.
+    const bellListener = term.onBell(() => {
+      if (!bellEnabled) return;
+      host.classList.add("is-bell");
+      window.clearTimeout(bellTimer);
+      bellTimer = window.setTimeout(() => host.classList.remove("is-bell"), 160);
     });
 
     // http(s) links → the user's browser, never this webview.
@@ -243,13 +345,17 @@ export default function TerminalPane({
     let unlistenData: (() => void) | undefined;
     let unlistenExit: (() => void) | undefined;
     let hydrated = false;
+    let generation: number | undefined;
+    let running = false;
+    let exitReported = false;
+    const pendingExits = new Set<number>();
     // xterm re-answers query escape sequences (Device Attributes, cursor-position
     // reports) it finds while replaying scrollback; those replies must NOT reach
     // the PTY or the shell prompt echoes them as junk ("1;2c22;3R…"). Suppressed
     // only while the snapshot write is parsing.
     let suppressOut = false;
-    const pending: { seq: number; data: string }[] = [];
-    const writeChunk = (b64: string) => termRef.current?.write(decode(b64));
+    const pending: TerminalDataEvent[] = [];
+    const writeChunk = (b64: string) => term.write(decode(b64));
     // cumulative byte cursor of the last chunk we applied. The backend stops
     // emitting while every window is hidden (the PTY keeps running and its
     // scrollback keeps advancing) — a seq gap on the next event, or a stale
@@ -257,38 +363,72 @@ export default function TerminalPane({
     let lastSeq = 0;
     /** decoded byte length of a base64 chunk, without decoding it */
     const b64len = (s: string) => (s.length / 4) * 3 - (s.endsWith("==") ? 2 : s.endsWith("=") ? 1 : 0);
-    const resync = async () => {
-      if (!hydrated) return; // initial hydrate owns the buffer until done
-      try {
-        const snap = await ipc.terminalGetBuffer(termId);
-        if (disposed || !termRef.current || !snap || snap.seq === lastSeq) return;
-        lastSeq = snap.seq;
-        suppressOut = true;
-        termRef.current.reset();
-        termRef.current.write(decode(snap.buffer), () => {
-          suppressOut = false;
-        });
-      } catch {
-        /* the next chunk's gap check retries */
+    const publishState = (nextRunning: boolean) => {
+      if (generation === undefined) return;
+      running = nextRunning;
+      sessionRunningRef.current = running;
+      imageInputActive.current = visibleRef.current && !readOnlyRef.current && running;
+      sessionStateRef.current?.({ generation, running });
+    };
+    const reportExit = () => {
+      publishState(false);
+      if (!exitReported) {
+        exitReported = true;
+        term.write("\r\n\x1b[38;5;244m[process exited]\x1b[0m\r\n");
       }
+    };
+    const replay = (snap: TerminalSnapshot, reset: boolean) => {
+      if (reset) term.reset();
+      if (snap.buffer) {
+        suppressOut = true;
+        term.write(decode(snap.buffer), () => { suppressOut = false; });
+      }
+      lastSeq = snap.seq;
+    };
+    let resyncing: Promise<void> | undefined;
+    const resync = (): Promise<void> | undefined => {
+      if (!hydrated || disposed) return;
+      if (resyncing) return resyncing;
+      resyncing = (async () => {
+        try {
+          const snap = await ipc.terminalGetBuffer(termId);
+          if (disposed || !snap || snap.generation !== generation) return;
+          // A snapshot older than an already applied chunk must never rewind.
+          if (snap.seq > lastSeq) replay(snap, true);
+          for (const event of pending.splice(0)) {
+            if (event.generation !== generation || event.seq <= lastSeq) continue;
+            if (event.seq - b64len(event.data) !== lastSeq) continue;
+            writeChunk(event.data);
+            lastSeq = event.seq;
+          }
+          if (!snap.running || pendingExits.has(snap.generation)) reportExit();
+        } catch {
+          /* the next chunk's gap check retries */
+        } finally {
+          resyncing = undefined;
+        }
+      })();
+      return resyncing;
     };
 
     // fit only when the host is actually laid out — fitting a zero-size or
     // display:none element leaves xterm's renderer without dimensions and throws
     // asynchronously on the next write.
     const safeFit = () => {
-      if (!host.clientWidth || !host.clientHeight) return;
+      if (disposed || !appearanceReady || !visibleRef.current || !host.clientWidth || !host.clientHeight) return;
       try {
         fit.fit();
+        if (running && !readOnlyRef.current) ipc.terminalResize(termId, term.cols, term.rows).catch(() => {});
       } catch {
         /* ignore */
       }
     };
-    requestAnimationFrame(safeFit);
+    fitVisibleRef.current = safeFit;
+    const initialFit = requestAnimationFrame(safeFit);
 
     // keystrokes (and terminal reports) → PTY. The PTY echoes; no local echo.
     const onDataDisp = term.onData((data) => {
-      if (suppressOut || readOnly) return;
+      if (disposed || suppressOut || readOnlyRef.current || !running) return;
       ipc.terminalWrite(termId, data).catch(() => {});
     });
 
@@ -300,11 +440,14 @@ export default function TerminalPane({
       // cleanup can't see the unlisten yet — unregister it right here instead,
       // or the handler leaks and keeps appending after unmount.
       const u1 = await on.terminalData((e) => {
-        if (e.id !== termId) return;
-        if (!hydrated) {
-          pending.push({ seq: e.seq, data: e.data });
+        if (disposed || e.id !== termId) return;
+        if (!hydrated || resyncing) {
+          pending.push(e);
+        } else if (e.generation !== generation || e.seq <= lastSeq) {
+          return;
         } else if (e.seq - b64len(e.data) !== lastSeq) {
           // missed chunks (emits were skipped while hidden) — full resync
+          pending.push(e);
           void resync();
         } else {
           writeChunk(e.data);
@@ -314,7 +457,9 @@ export default function TerminalPane({
       if (disposed) return u1();
       unlistenData = u1;
       const u2 = await on.terminalExit((e) => {
-        if (e.id === termId) termRef.current?.write("\r\n\x1b[38;5;244m[process exited]\x1b[0m\r\n");
+        if (disposed || e.id !== termId) return;
+        if (!hydrated) pendingExits.add(e.generation);
+        else if (e.generation === generation) reportExit();
       });
       if (disposed) return u2();
       unlistenExit = u2;
@@ -322,26 +467,40 @@ export default function TerminalPane({
       try {
         // read-only replays a finished session's retained buffer; opening would
         // spawn a process the user didn't ask to restart
-        if (!readOnly) await ipc.terminalOpen(termId, cwd, term.cols, term.rows, command);
+        if (!attachOnly && !readOnlyRef.current) await ipc.terminalOpen(termId, cwd, term.cols, term.rows, command);
+        if (disposed) return;
         const snap = await ipc.terminalGetBuffer(termId);
-        if (disposed || !termRef.current) return;
-        const baseline = snap?.seq ?? 0;
-        if (snap?.buffer) {
-          suppressOut = true;
-          termRef.current.write(decode(snap.buffer), () => {
-            suppressOut = false;
-          });
+        if (disposed) return;
+        if (!snap) {
+          hydrated = true;
+          term.write("\r\n\x1b[38;5;244m[session no longer available]\x1b[0m\r\n");
+          sessionErrorRef.current?.("Session no longer available");
+          return;
         }
-        lastSeq = baseline;
+        if (expectedGeneration !== undefined && snap.generation !== expectedGeneration) {
+          hydrated = true;
+          term.write("\r\n\x1b[38;5;244m[this execution is no longer available]\x1b[0m\r\n");
+          sessionErrorRef.current?.("This execution is no longer available");
+          return;
+        }
+        generation = snap.generation;
+        replay(snap, false);
         for (const p of pending)
-          if (p.seq > baseline) {
+          if (p.generation === generation && p.seq > lastSeq) {
             writeChunk(p.data);
             lastSeq = p.seq;
           }
         pending.length = 0;
         hydrated = true;
+        if (!snap.running || pendingExits.has(generation)) reportExit();
+        else publishState(true);
+        safeFit();
       } catch (err) {
-        termRef.current?.write(`\r\n\x1b[31mterminal error: ${errText(err)}\x1b[0m\r\n`);
+        if (!disposed) {
+          const message = errText(err);
+          term.write(`\r\n\x1b[31mterminal error: ${message}\x1b[0m\r\n`);
+          sessionErrorRef.current?.(message);
+        }
       }
     })();
 
@@ -353,16 +512,20 @@ export default function TerminalPane({
     window.addEventListener("focus", onVisible);
 
     // keep the PTY sized to the widget
-    const ro = new ResizeObserver(() => {
-      if (hiddenRef.current || !host.clientWidth || !host.clientHeight) return;
-      safeFit();
-      if (!readOnly) ipc.terminalResize(termId, term.cols, term.rows).catch(() => {});
-    });
+    const ro = new ResizeObserver(safeFit);
     ro.observe(host);
 
     return () => {
       disposed = true;
       alive = false;
+      termCfgListeners.delete(refreshAppearance);
+      bellListener.dispose();
+      searchListener.dispose();
+      searchRef.current = null;
+      sessionRunningRef.current = false;
+      imageInputActive.current = false;
+      cancelAnimationFrame(initialFit);
+      fitVisibleRef.current = null;
       window.clearTimeout(bellTimer);
       document.removeEventListener("visibilitychange", onVisible);
       window.removeEventListener("focus", onVisible);
@@ -378,25 +541,60 @@ export default function TerminalPane({
       fitRef.current = null;
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [termId, cwd, command, readOnly]);
+  }, [termId, cwd, command, attachOnly, expectedGeneration]);
 
   // re-fit when the pane becomes visible (tab toggle) or the lane resizes
   useEffect(() => {
     const renderer = rendererRef.current;
     if (hidden) { renderer?.hide(); return; }
     renderer?.show();
-    const id = requestAnimationFrame(() => {
-      const host = hostRef.current;
-      if (!host || !fitRef.current || !termRef.current || !host.clientWidth || !host.clientHeight) return;
-      try {
-        fitRef.current.fit();
-        if (!readOnly) ipc.terminalResize(termId, termRef.current.cols, termRef.current.rows).catch(() => {});
-      } catch {
-        /* ignore */
-      }
-    });
+    const id = requestAnimationFrame(() => fitVisibleRef.current?.());
     return () => { cancelAnimationFrame(id); renderer?.hide(); };
-  }, [hidden, termId, cwd, command, readOnly]);
+  }, [hidden, termId, cwd, command, attachOnly, expectedGeneration]);
 
-  return <div ref={hostRef} className="xterm-host" />;
+  useEffect(() => {
+    const requested = (event: Event) => {
+      if ((event as CustomEvent<{ id: string }>).detail?.id !== termId || !visibleRef.current || !searchRef.current) return;
+      setSearchOpen(true);
+      requestAnimationFrame(() => {
+        if (visibleRef.current) { searchInputRef.current?.focus(); searchInputRef.current?.select(); }
+      });
+    };
+    window.addEventListener(SEARCH_EVENT, requested);
+    return () => window.removeEventListener(SEARCH_EVENT, requested);
+  }, [termId]);
+
+  const find = (previous = false, incremental = false) => {
+    const search = searchRef.current;
+    if (!search || !visibleRef.current) return;
+    if (!searchTerm) { search.clearDecorations(); setSearchResults(null); return; }
+    const found = previous ? search.findPrevious(searchTerm, SEARCH_OPTIONS)
+      : search.findNext(searchTerm, { ...SEARCH_OPTIONS, incremental });
+    if (!found) setSearchResults({ resultIndex: -1, resultCount: 0 });
+  };
+  useEffect(() => { if (searchOpen) find(false, true); }, [searchTerm, searchOpen]); // eslint-disable-line react-hooks/exhaustive-deps
+  const closeSearch = () => {
+    setSearchOpen(false);
+    searchRef.current?.clearDecorations();
+    if (visibleRef.current) termRef.current?.focus();
+  };
+  const resultLabel = !searchTerm ? "" : !searchResults ? "Searching…" : !searchResults.resultCount ? "No matches"
+    : searchResults.resultIndex < 0 ? `${searchResults.resultCount}+ matches` : `${searchResults.resultIndex + 1} of ${searchResults.resultCount}`;
+  return <div className="terminal-pane" style={{ position: "relative", width: "100%", height: "100%", minHeight: 0 }}>
+    <div ref={hostRef} className="xterm-host" />
+    {searchOpen && <form role="search" aria-label="Search terminal output" className="terminal-search"
+      style={{ position: "absolute", top: 8, right: 8, zIndex: 5, display: "flex", alignItems: "center", gap: 4, maxWidth: "calc(100% - 16px)", padding: 5, background: "#23262d", color: "#d5d8df", border: "1px solid #3d434e", borderRadius: 6, boxShadow: "0 4px 16px #0006", fontSize: 12 }}
+      onSubmit={event => { event.preventDefault(); find(); }} onKeyDown={event => {
+        if (event.key === "Escape") { event.preventDefault(); event.stopPropagation(); closeSearch(); }
+        if (event.key === "Enter") { event.preventDefault(); event.stopPropagation(); find(event.shiftKey); }
+      }}>
+      <input ref={searchInputRef} className="terminal-search-input" aria-label="Find in terminal" placeholder="Find in terminal" value={searchTerm}
+        style={{ minWidth: 0, width: 150, padding: "4px 6px", color: "inherit", background: "#15171b", border: "1px solid #3d434e", borderRadius: 3 }}
+        onChange={event => { setSearchResults(null); setSearchTerm(event.target.value); }} />
+      <span role="status" className="terminal-search-status" style={{ fontSize: 10, whiteSpace: "nowrap" }}>{resultLabel}</span>
+      <button type="button" className="terminal-search-button ib" aria-label="Previous match" title="Previous match (Shift+Enter)" disabled={!searchTerm} onClick={() => find(true)}>↑</button>
+      <button type="button" className="terminal-search-button ib" aria-label="Next match" title="Next match (Enter)" disabled={!searchTerm} onClick={() => find()}>↓</button>
+      <button type="button" className="terminal-search-button ib" aria-label="Close terminal search" title="Close search (Esc)" onClick={closeSearch}>×</button>
+    </form>}
+  </div>;
 }

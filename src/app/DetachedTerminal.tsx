@@ -11,15 +11,16 @@ export default function DetachedTerminal({
   branch,
   title = "Terminal",
   command,
+  expectedGeneration,
 }: {
   termId: string;
   cwd: string;
   branch: string;
   /** the lane tab's label, so several detached windows stay tellable apart */
   title?: string;
-  /** the agent command, used only if this window creates the PTY (attaching to
-      an existing session ignores it — `terminal_open` is idempotent) */
+  /** Retained in the window identity; this view only attaches and never runs it. */
   command?: string;
+  expectedGeneration?: number;
 }) {
   const back = () => getCurrentWindow().close();
   return (
@@ -39,7 +40,7 @@ export default function DetachedTerminal({
       </div>
       <div className="term" style={{ flex: 1, minHeight: 0 }}>
         <div className="term-body">
-          <TerminalPane termId={termId} cwd={cwd} command={command} />
+          <TerminalPane termId={termId} cwd={cwd} command={command} attachOnly expectedGeneration={expectedGeneration} />
         </div>
       </div>
       <div className="lane-foot" style={{ justifyContent: "flex-end" }}>

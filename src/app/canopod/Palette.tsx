@@ -36,6 +36,7 @@ export default function Palette({
   onSettings,
   onOpenTerminal,
   onStartAgent,
+  showLayoutShortcuts = true,
 }: {
   selKey: string | null;
   attn: AttnItem[];
@@ -50,6 +51,7 @@ export default function Palette({
   onSettings: () => void;
   onOpenTerminal: () => void;
   onStartAgent: () => void;
+  showLayoutShortcuts?: boolean;
 }) {
   const tree = useStore((s) => s.tree);
   const sessions = useStore((s) => s.sessions);
@@ -133,9 +135,9 @@ export default function Palette({
       },
       { g: "Actions", nm: "Start agent here", icon: Sparkle, run: onStartAgent },
       { g: "Actions", nm: "Open terminal here", icon: Terminal, run: onOpenTerminal },
-      { g: "Actions", nm: "Layout: Logs", icon: Single, why: "⌘1", run: () => onLayout("runtime") },
-      { g: "Actions", nm: "Layout: Terminal", icon: Terminal, why: "⌘2", run: () => onLayout("terminal") },
-      { g: "Actions", nm: "Layout: Terminal + logs", icon: Split, why: "⌘3", run: () => onLayout("shell") },
+      { g: "Actions", nm: "Layout: Logs", icon: Single, why: showLayoutShortcuts ? "⌘1" : undefined, run: () => onLayout("runtime") },
+      { g: "Actions", nm: "Layout: Terminal", icon: Terminal, why: showLayoutShortcuts ? "⌘2" : undefined, run: () => onLayout("terminal") },
+      { g: "Actions", nm: "Layout: Terminal + logs", icon: Split, why: showLayoutShortcuts ? "⌘3" : undefined, run: () => onLayout("shell") },
       { g: "Actions", nm: "All worktrees", icon: Logs, why: "⌘O", run: onOverview },
       { g: "Actions", nm: "Settings", icon: Settings, run: onSettings },
     ];
@@ -144,7 +146,7 @@ export default function Palette({
     });
     return out;
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [ql, sel, attn, flat, sessions, onRunFor]);
+  }, [ql, sel, attn, flat, sessions, onRunFor, showLayoutShortcuts]);
 
   useEffect(() => setI(0), [ql]);
 
