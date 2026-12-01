@@ -21,6 +21,8 @@ export interface CompactTerminalArrangement {
   readonly zoomed: boolean;
 }
 export interface CompactWorkSurface {
+  /** Presentation scope may be a task; it never changes PTY ownership. */
+  readonly scope?: string;
   readonly leading?: ReactNode;
   readonly trailing?: ReactNode;
   readonly arrangement?: CompactTerminalArrangement;
@@ -137,11 +139,12 @@ export default function WorkSurface({
   const setWorkspaceTerminalRatio = useStore(s => s.setWorkspaceTerminalRatio);
   const isCompact = !!compact;
   const [, updateCompactLayout] = useState(0);
-  const compactLayout = compactLogsLayouts.get(wt.wtKey);
+  const compactScope = compact?.scope ?? wt.wtKey;
+  const compactLayout = compactLogsLayouts.get(compactScope);
   const split = isCompact ? compactLayout?.terminalRatio ?? .6 : view?.layout.terminalRatio ?? .6;
   const setSplit = (ratio: number) => {
     if (!isCompact) { setWorkspaceTerminalRatio(wt.wtKey, ratio); return; }
-    compactLogsLayouts.set(wt.wtKey, { logsAlongside: compactLogsLayouts.get(wt.wtKey)?.logsAlongside ?? panes.includes("logs"), terminalRatio: Math.max(.35, Math.min(.75, ratio)) });
+    compactLogsLayouts.set(compactScope, { logsAlongside: compactLogsLayouts.get(compactScope)?.logsAlongside ?? panes.includes("logs"), terminalRatio: Math.max(.35, Math.min(.75, ratio)) });
     updateCompactLayout(value => value + 1);
   };
   const [drag, setDrag] = useState(false);
@@ -152,8 +155,8 @@ export default function WorkSurface({
   const layout = terminalVisible ? showLogs ? "shell" : "terminal" : "runtime";
   useEffect(() => {
     if (!isCompact) { setWorkspaceLayout(wt.wtKey, layout); return; }
-    if (terminalVisible) compactLogsLayouts.set(wt.wtKey, { terminalRatio: compactLogsLayouts.get(wt.wtKey)?.terminalRatio ?? .6, logsAlongside: showLogs });
-  }, [wt.wtKey, layout, isCompact, terminalVisible, showLogs, setWorkspaceLayout]);
+    if (terminalVisible) compactLogsLayouts.set(compactScope, { terminalRatio: compactLogsLayouts.get(compactScope)?.terminalRatio ?? .6, logsAlongside: showLogs });
+  }, [wt.wtKey, compactScope, layout, isCompact, terminalVisible, showLogs, setWorkspaceLayout]);
   useEffect(() => {
     if (!drag) return;
     const move = (e: MouseEvent) => {
@@ -240,7 +243,8 @@ function Pane({ wt, hidden, launch, onEditContext, compact, renderBody, onLogs, 
 
   const mine = all;
   const active = mine.find(s => s.id === activeTerm) ?? mine[mine.length - 1];
-  const arrangement = compact?.arrangement ?? compactArrangements.get(wt.wtKey) ?? EMPTY_ARRANGEMENT;
+  const compactScope = compact?.scope ?? wt.wtKey;
+  const arrangement = compact?.arrangement ?? compactArrangements.get(compactScope) ?? EMPTY_ARRANGEMENT;
   const retained = [...new Set(arrangement.sessionIds)].filter(id => mine.some(s => s.id === id)).slice(0, 2);
   const visibleIds = compact && retained.length === 2
     ? retained.includes(active?.id) ? retained : [active?.id, retained.find(id => id !== active?.id)].filter((id): id is string => !!id)
@@ -249,7 +253,7 @@ function Pane({ wt, hidden, launch, onEditContext, compact, renderBody, onLogs, 
   const zoomed = hasSplit && arrangement.zoomed;
   const terminalRatio = Math.max(.2, Math.min(.8, Number.isFinite(arrangement.ratio) ? arrangement.ratio : .5));
   const saveArrangement = (next: CompactTerminalArrangement) => {
-    compactArrangements.set(wt.wtKey, next);
+    compactArrangements.set(compactScope, next);
     compact?.onArrangementChange?.(next);
     updateArrangement(value => value + 1);
   };

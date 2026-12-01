@@ -1,3 +1,4 @@
+import { resolveTask, useAgentTasks } from "../agentTasks";
 /* The Canopod workspace shell.
 
    Owns the view (worktree vs overview), layout presets, keyboard bindings, and
@@ -69,6 +70,7 @@ function WorkspaceApp() {
 
   const [view, setView] = useState<"wt" | "overview">("wt");
   const [mode, setMode] = useState<"worktrees" | "agents">("worktrees");
+  const activeAgentTask = useAgentTasks(s => s.tasks.find(t => t.id === s.activeTaskId));
   const [agentPresentation, setAgentPresentation] = useState(INITIAL_AGENT_PRESENTATION);
   const agentControls = useRef<AgentWorkspaceControls>(null);
   const modeSelection = useRef<{ worktrees: string | null; agents: string | null }>({ worktrees: null, agents: null });
@@ -119,16 +121,19 @@ function WorkspaceApp() {
   }, []);
 
   const sel = useMemo<{ repo: RepoNode; wt: WorktreeNode } | null>(() => {
+    if (mode === "agents" && activeAgentTask && !resolveTask(activeAgentTask, tree, sessions).worktree) return null;
     for (const r of tree) for (const w of r.worktrees) if (w.wtKey === selKey) return { repo: r, wt: w };
     const r = tree[0];
     return r?.worktrees[0] ? { repo: r, wt: r.worktrees[0] } : null;
-  }, [tree, selKey]);
+  }, [tree, selKey, mode, activeAgentTask, sessions]);
 
   const panes = workspaceLegacyPanes(workspaceViews[sel?.wt.wtKey ?? ""]?.layout ?? workspaceLayoutFromLegacy("runtime"));
   const setLayout = (layout: LayoutId, wtKey = sel?.wt.wtKey) => {
     if (!wtKey) return;
     if (mode === "agents" && !showSettings) {
-      setAgentPresentation(current => ({ ...current, panes: { ...current.panes, [wtKey]: panesOf(layout) } }));
+      const taskState = useAgentTasks.getState();
+      const task = taskState.tasks.find(t => t.id === taskState.activeTaskId && t.wtKey === wtKey);
+      setAgentPresentation(current => ({ ...current, panes: { ...current.panes, [task ? `task:${task.id}` : wtKey]: panesOf(layout) } }));
     } else setWorkspaceLayout(wtKey, layout);
   };
   const setPanes = (next: PaneKind[]) => {
@@ -165,6 +170,20 @@ function WorkspaceApp() {
     return undefined;
   };
 
+  // Navigation to an actual terminal must pick its presentation scope before
+  // revealing it. A task cannot label an unrelated session in the same worktree.
+  const prepareSessionNavigation = (wtKey: string, sessionId?: string) => {
+    const state = useAgentTasks.getState(), live = useStore.getState();
+    const task = state.tasks.find(t => t.id === state.activeTaskId);
+    if (!task) return;
+    const session = task.wtKey === wtKey && sessionId
+      ? resolveTask(task, live.tree, live.sessions).attachments.find(a => a.session?.id === sessionId)?.session : null;
+    if (session) {
+      const result = state.rememberSession(task.id, session.id, session.gen);
+      if (!result.ok) { showToast(result.error); state.clearActiveTask(); }
+    } else state.clearActiveTask();
+  };
+
   /* ── the one action ───────────────────────────────────────────────
      Every surface that offers "the next thing" calls this. */
   const runNext = (action?: NextAction | null, forKey?: string) => {
@@ -180,6 +199,7 @@ function WorkspaceApp() {
         break;
       case "answer":
       case "watch":
+        prepareSessionNavigation(key, a.sessionId);
         select(key);
         setView("wt");
         setLayout("agent", key);
@@ -209,6 +229,7 @@ function WorkspaceApp() {
         if (a.port) openPort(a.port);
         break;
       case "agent":
+        prepareSessionNavigation(key);
         select(key);
         setView("wt");
         setLayout("agent", key);
@@ -221,12 +242,14 @@ function WorkspaceApp() {
     select(wtKey);
     setView("wt");
     if (want === "terminal") {
+      prepareSessionNavigation(wtKey);
       setLayout("shell", wtKey);
       launch.startShell(targetFor(wtKey));
     }
   };
 
   const openTerminalFor = (wtKey: string) => {
+    prepareSessionNavigation(wtKey);
     select(wtKey);
     setView("wt");
     setLayout("shell", wtKey);
@@ -542,6 +565,7 @@ function WorkspaceApp() {
               if (tree.some((r) => r.worktrees.some((w) => w.wtKey === a.wtKey))) goto(a.wtKey);
               return;
             }
+            if (a.kind === "wait") prepareSessionNavigation(a.wtKey, a.sessionId);
             goto(a.wtKey);
             if (a.kind === "wait") {
               setLayout("agent", a.wtKey);
@@ -569,6 +593,7 @@ function WorkspaceApp() {
           onSettings={() => setShowSettings(true)}
           onOpenTerminal={() => sel && openTerminalFor(sel.wt.wtKey)}
           onStartAgent={() => {
+            if (sel) prepareSessionNavigation(sel.wt.wtKey);
             setView("wt");
             setLayout("agent");
             launch.startAgent(sel ? { repo: sel.repo, wt: sel.wt } : undefined);
@@ -600,6 +625,7 @@ function WorkspaceApp() {
           wt={sel.wt}
           onClose={() => setShowCtx(false)}
           onStartAgent={() => {
+            if (sel) prepareSessionNavigation(sel.wt.wtKey);
             setView("wt");
             setLayout("agent");
             launch.startAgent(sel ? { repo: sel.repo, wt: sel.wt } : undefined);
