@@ -184,12 +184,9 @@ fn validate_service(
     {
         return Err("Canopod's own ports cannot be previewed".into());
     }
-    service_port(
-        &context.state::<AppState>().tree.read(),
-        wt_key,
-        service_key,
-        port,
-    )
+    let state = context.state::<AppState>();
+    let tree = state.tree.read();
+    service_port(&tree, wt_key, service_key, port)
 }
 
 #[tauri::command]
