@@ -1,0 +1,40 @@
+.qa-workspace, .qa-workspace-tools, .qa-workspace-panel {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  min-width: 0;
+  min-height: 0;
+}
+.qa-workspace { overflow: hidden; }
+.qa-workspace-nav {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 2px 6px;
+  align-items: center;
+  padding: 2px 8px;
+  border-bottom: 1px solid var(--border-subtle);
+}
+.qa-workspace-nav .cx-tab[aria-pressed="true"] {
+  color: var(--text-primary);
+  box-shadow: inset 0 -2px var(--action-primary);
+}
+.qa-workspace-panels {
+  display: flex;
+  flex: 1;
+  min-width: 0;
+  min-height: 0;
+  overflow: hidden;
+}
+.qa-workspace-panels--split > .qa-workspace-panel:first-child {
+  flex: 0 0 clamp(215px, 34%, 460px);
+  border-inline-end: 1px solid var(--border-subtle);
+}
+.qa-workspace [hidden] { display: none; }
+@media (max-width: 570px) {
+  .qa-workspace-panels--split { flex-direction: column; }
+  .qa-workspace-panels--split > .qa-workspace-panel:first-child {
+    flex: 0 0 42%;
+    border-inline-end: 0;
+    border-bottom: 1px solid var(--border-subtle);
+  }
+}

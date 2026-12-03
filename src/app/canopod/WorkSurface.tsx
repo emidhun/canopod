@@ -13,6 +13,7 @@ import { useWtContext } from "../WorktreeContext";
 import { Chevron } from "../../icons";
 import type { LaneLaunch } from "./laneLaunch";
 import "../../styles/compact-terminal.css";
+import QaWorkspace from "./QaWorkspace";
 
 export interface CompactTerminalArrangement {
   readonly sessionIds: readonly string[];
@@ -109,19 +110,7 @@ function StartAgent({
   );
 }
 
-export default function WorkSurface({
-  wt,
-  panes,
-  setPanes,
-  filter,
-  onFilter,
-  na,
-  onNext,
-  onRestart,
-  launch,
-  onEditContext,
-  compact,
-}: {
+interface WorkSurfaceProps {
   wt: WorktreeNode;
   panes: PaneKind[];
   setPanes: (p: PaneKind[]) => void;
@@ -133,7 +122,30 @@ export default function WorkSurface({
   launch: LaneLaunch;
   onEditContext: () => void;
   compact?: CompactWorkSurface;
-}) {
+}
+
+export default function WorkSurface(props: WorkSurfaceProps) {
+  return (
+    <QaWorkspace wt={props.wt} enabled={hasBackend()} compact={props.compact}>
+      {(visible) => <TerminalWorkSurface {...props} workspaceVisible={visible} />}
+    </QaWorkspace>
+  );
+}
+
+function TerminalWorkSurface({
+  wt,
+  panes,
+  setPanes,
+  filter,
+  onFilter,
+  na,
+  onNext,
+  onRestart,
+  launch,
+  onEditContext,
+  compact,
+  workspaceVisible,
+}: WorkSurfaceProps & { workspaceVisible: boolean }) {
   const view = useStore(s => s.workspaceViews[wt.wtKey]);
   const setWorkspaceLayout = useStore(s => s.setWorkspaceLayout);
   const setWorkspaceTerminalRatio = useStore(s => s.setWorkspaceTerminalRatio);
@@ -182,11 +194,11 @@ export default function WorkSurface({
       onMouseDown={e => { e.preventDefault(); setDrag(true); }}
       onKeyDown={e => { if (e.key === "ArrowLeft" || e.key === "ArrowRight") { e.preventDefault(); setSplit(split + (e.key === "ArrowRight" ? .02 : -.02)); } }} />}
     <div className="cxs-workslot cxs-workslot--logs" hidden={!showLogs} style={{ flex: terminalVisible ? 1 - split : 1 }}>
-      <div className="cxs-pane"><LogsPane visible={showLogs} wt={wt} filter={filter} onFilter={onFilter} na={na} onNext={onNext} onRestart={onRestart} /></div>
+      <div className="cxs-pane"><LogsPane visible={workspaceVisible && showLogs} wt={wt} filter={filter} onFilter={onFilter} na={na} onNext={onNext} onRestart={onRestart} /></div>
     </div>
   </div>;
   if (compact) return <div className={"cxs-work cxs-work--unified cxs-work--compact" + (compact.focus ? " is-focus" : "")}>
-    <Pane wt={wt} hidden={!terminalVisible} launch={launch} onEditContext={onEditContext} compact={compact} renderBody={workspaceBody}
+    <Pane wt={wt} hidden={!workspaceVisible || !terminalVisible} launch={launch} onEditContext={onEditContext} compact={compact} renderBody={workspaceBody}
       onLogs={() => setPanes(["logs"])} onTerminal={() => setPanes(alongside ? ["shell", "logs"] : ["shell"])}
       onToggleLogs={() => setPanes(terminalVisible && showLogs ? ["shell"] : ["shell", "logs"])} logsAlongside={terminalVisible && showLogs} />
   </div>;
@@ -198,13 +210,13 @@ export default function WorkSurface({
     </div>
     <div className={"cxs-workbody" + (terminalVisible && showLogs ? " is-split" : "")} ref={workRef}>
       <div className="cxs-workslot" hidden={!terminalVisible} style={{ flex: showLogs ? split : 1 }}>
-        <Pane wt={wt} hidden={!terminalVisible} launch={launch} onEditContext={onEditContext} />
+        <Pane wt={wt} hidden={!workspaceVisible || !terminalVisible} launch={launch} onEditContext={onEditContext} />
       </div>
       {terminalVisible && showLogs && <div className={"cxs-vdiv" + (drag ? " is-on" : "")} role="separator" aria-label="Resize terminal pane" aria-orientation="vertical" aria-valuemin={35} aria-valuemax={75} aria-valuenow={Math.round(split * 100)} tabIndex={0}
         onMouseDown={e => { e.preventDefault(); setDrag(true); }}
         onKeyDown={e => { if (e.key === "ArrowLeft" || e.key === "ArrowRight") { e.preventDefault(); setSplit(split + (e.key === "ArrowRight" ? 0.02 : -0.02)); } }} />}
       <div className="cxs-workslot cxs-workslot--logs" hidden={!showLogs} style={{ flex: terminalVisible ? 1 - split : 1 }}>
-        <div className="cxs-pane"><LogsPane visible={showLogs} wt={wt} filter={filter} onFilter={onFilter} na={na} onNext={onNext} onRestart={onRestart} /></div>
+        <div className="cxs-pane"><LogsPane visible={workspaceVisible && showLogs} wt={wt} filter={filter} onFilter={onFilter} na={na} onNext={onNext} onRestart={onRestart} /></div>
       </div>
     </div>
   </div>;

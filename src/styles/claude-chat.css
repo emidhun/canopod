@@ -1,0 +1,45 @@
+.qa-claude-chat {
+  display:flex; flex:1; flex-direction:column; min-inline-size:0; min-block-size:0;
+  overflow:hidden; color:var(--text); background:var(--bg);
+}
+.qa-claude-chat__header {
+  display:flex; align-items:center; gap:9px; min-block-size:46px; padding:7px 12px;
+  border-bottom:1px solid var(--border-soft); background:var(--panel);
+}
+.qa-claude-chat__mark {
+  display:grid; place-items:center; inline-size:27px; block-size:27px;
+  flex:none; border-radius:6px; color:var(--teal-text); background:var(--teal-dim);
+}
+.qa-claude-chat__title { display:grid; gap:1px; flex:1; min-inline-size:0; }
+.qa-claude-chat__title span {
+  color:var(--muted); font-size:11px; text-overflow:ellipsis; white-space:nowrap; overflow:hidden;
+}
+.qa-claude-chat__badge {
+  border:1px solid var(--border); border-radius:999px; padding:2px 7px; flex:none;
+  font-size:10px; color:var(--muted);
+}
+.qa-claude-chat__history { flex:1; min-block-size:0; overflow:auto; padding:14px; }
+.qa-claude-chat__empty {
+  margin:clamp(8px, 5vh, 38px) auto 14px; max-inline-size:43ch; color:var(--muted); text-align:center;
+}
+.qa-claude-chat__empty strong { color:var(--text); }
+.qa-claude-chat__empty p { margin:6px 0; }
+.qa-claude-chat__message {
+  margin:0 0 10px; padding:8px 10px; border:1px solid var(--border-soft); border-radius:8px;
+  background:var(--panel); overflow-wrap:anywhere;
+}
+.qa-claude-chat__message strong { display:block; margin-bottom:4px; font-size:11px; color:var(--muted); }
+.qa-claude-chat__message--user { margin-inline-start:clamp(8px, 10%, 70px); background:var(--raised); }
+.qa-claude-chat__message--assistant { margin-inline-end:clamp(8px, 10%, 70px); }
+.qa-claude-chat__text { white-space:pre-wrap; line-height:1.5; }
+.qa-claude-chat__notice, .qa-claude-chat__pending { color:var(--muted); font-size:11px; margin:5px 0; }
+.qa-claude-chat__form { padding:9px 12px; border-top:1px solid var(--border-soft); background:var(--panel); }
+.qa-claude-chat__label { display:grid; gap:4px; color:var(--muted); font-size:11px; }
+.qa-claude-chat__form textarea {
+  min-block-size:58px; max-block-size:220px; padding:7px; outline-offset:1px; resize:vertical;
+  background:var(--bg); color:var(--text); border:1px solid var(--border); border-radius:5px;
+  font:inherit; font-size:13px;
+}
+.qa-claude-chat__actions { display:flex; align-items:center; justify-content:space-between; gap:6px; margin-top:7px; }
+.qa-claude-chat__actions span { font-size:10px; color:var(--muted); }
+.qa-claude-chat__error { margin:0 0 6px; color:var(--red-text); overflow-wrap:anywhere; }
