@@ -1,5 +1,9 @@
 #[cfg(feature = "desktop")]
 mod commands;
+#[cfg(any(feature = "desktop", test))]
+mod claude_chat;
+#[cfg(feature = "desktop")]
+mod preview;
 pub mod backend;
 pub mod app_api;
 pub mod mcp;
@@ -178,6 +182,7 @@ pub fn run() {
             )).map_err(std::io::Error::other)?;
             app.manage(server);
             app.manage(context.clone());
+            app.manage(claude_chat::ChatSessions::default());
             for config in deferred_windows(&app.config().app.windows) {
                 tauri::WebviewWindowBuilder::from_config(app, config)?.build()?;
             }
@@ -360,7 +365,8 @@ pub fn run() {
                 }
             }
         })
-        .invoke_handler(tauri::generate_handler![
+        .invoke_handler(guard_preview_ipc(tauri::generate_handler![
+            claude_chat::claude_chat_send,
             commands::mcp_status,
             commands::mcp_configure,
             commands::mcp_rotate_token,
@@ -412,6 +418,7 @@ pub fn run() {
             commands::show_main_window,
             commands::quit_app,
             commands::preview_worktree,
+            preview::preview_surface,
             commands::create_worktree,
             commands::run_worktree_setup,
             commands::worktree_dirty_report,
@@ -444,7 +451,7 @@ pub fn run() {
             commands::install_update,
             commands::open_crash_reports,
             commands::crash_report_count,
-        ])
+        ]))
         .build(tauri::generate_context!())
         .expect("error while building tauri application")
         .run(|app, event| {
@@ -468,6 +475,22 @@ pub fn run() {
                 });
             }
         });
+}
+
+#[cfg(feature = "desktop")]
+fn guard_preview_ipc(
+    handler: impl Fn(tauri::ipc::Invoke<tauri::Wry>) -> bool + Send + Sync + 'static,
+) -> impl Fn(tauri::ipc::Invoke<tauri::Wry>) -> bool + Send + Sync + 'static {
+    move |invoke| {
+        // Preview webviews show project content, not trusted Canopod UI.
+        // The capability file separately excludes them from plugin permissions.
+        if preview::is_preview_label(invoke.message.webview_ref().label()) {
+            invoke.resolver.reject("App commands are not available to previews");
+            true
+        } else {
+            handler(invoke)
+        }
+    }
 }
 
 // Tauri has already built configs with create=true. Only deferred windows
