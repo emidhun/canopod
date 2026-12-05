@@ -439,8 +439,12 @@ pub fn open_terminal(app: AppHandle, wt_key: String) -> Result<(), CanopodError>
     #[cfg(target_os = "windows")]
     {
         let _ = term;
+        // Never pass the worktree path through cmd.exe: it re-parses its command
+        // line, so a path containing `&`, `|`, `^` etc. would run arbitrary
+        // commands. Set the working directory instead and let `start` inherit it.
         std::process::Command::new("cmd")
-            .args(["/C", "start", "cmd", "/K", "cd", "/D", &wt_key])
+            .args(["/C", "start", "cmd", "/K"])
+            .current_dir(&wt_key)
             .spawn()
             .map_err(|e| CanopodError::process(e.to_string()))?;
         Ok(())
