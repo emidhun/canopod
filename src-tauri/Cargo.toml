@@ -65,7 +65,7 @@ aho-corasick = "1"
 # Pin the reviewed HTTP middleware behavior shared with the MCP transport.
 axum = { version = "=0.8.9", default-features = false, features = ["http1", "json", "tokio"] }
 # Official MCP protocol/transport; stateless requests retain no session history.
-rmcp = { version = "=3.10.0", default-features = false, features = ["server", "transport-streamable-http-server"] }
+rmcp = { version = "=3.12.1", default-features = false, features = ["server", "transport-streamable-http-server"] }
 tokio-util = { version = "0.7", features = ["rt"] }
 hyper = { version = "1", features = ["server", "http1"] }
 hyper-util = { version = "0.1", features = ["tokio", "service"] }
@@ -99,7 +99,7 @@ libc = "0.2"
 # each spawned service tree is wrapped in a Job Object (KILL_ON_JOB_CLOSE) and
 # torn down with TerminateJobObject. See src/proc.rs.
 [target.'cfg(windows)'.dependencies]
-windows = { version = "0.62", features = [
+windows = { version = "0.101", features = [
     "Win32_Foundation",
     "Win32_Storage_FileSystem",
     "Win32_Security",
