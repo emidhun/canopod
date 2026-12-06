@@ -8,13 +8,18 @@ vi.mock("@xterm/xterm", () => ({ Terminal: class {
   dispose = terminal.dispose;
   registerLinkProvider() { return {dispose:vi.fn()}; }
   onData() { return {dispose:vi.fn()}; }
+  onBell() { return {dispose:vi.fn()}; }
 }}));
 vi.mock("@xterm/addon-fit", () => ({FitAddon:class { fit() {} }}));
 vi.mock("@xterm/addon-web-links", () => ({WebLinksAddon:class {}}));
+vi.mock("@xterm/addon-search", () => ({SearchAddon:class {
+  onDidChangeResults() { return {dispose:vi.fn()}; }
+}}));
+vi.mock("@tauri-apps/api/event", () => ({listen:vi.fn(async()=>vi.fn())}));
 vi.mock("./terminalRenderer", () => ({terminalRenderer:() => ({show:terminal.show,hide:terminal.hide})}));
 vi.mock("../ipc", () => ({
   hasBackend:() => true, errText:String,
-  ipc:{getSettings:vi.fn(async()=>({})), terminalOpen:vi.fn(async()=>{}), terminalResize:vi.fn(async()=>{}), terminalGetBuffer:vi.fn(async()=>({buffer:btoa("retained output"),seq:15}))},
+  ipc:{getSettings:vi.fn(async()=>({})), terminalOpen:vi.fn(async()=>{}), terminalResize:vi.fn(async()=>{}), terminalGetBuffer:vi.fn(async()=>({buffer:btoa("retained output"),seq:15,generation:1,running:false}))},
   on:{terminalData:vi.fn(async()=>vi.fn()),terminalExit:vi.fn(async()=>vi.fn())},
 }));
 import TerminalPane from "./TerminalPane";

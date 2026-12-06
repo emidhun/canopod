@@ -20,11 +20,15 @@ const cwd = params.get("cwd") ?? "";
 const branch = params.get("branch") ?? "";
 const title = params.get("title") || "Terminal";
 const command = params.get("cmd") || undefined;
+const generationParam = params.get("generation");
+const parsedGeneration = generationParam === null ? undefined : Number(generationParam);
+const expectedGeneration = parsedGeneration !== undefined && Number.isSafeInteger(parsedGeneration) && parsedGeneration > 0
+  ? parsedGeneration : undefined;
 
 document.body.style.background = "var(--panel-2)";
 
 ReactDOM.createRoot(document.getElementById("root") as HTMLElement).render(
   <React.StrictMode>
-    <DetachedTerminal termId={termId} cwd={cwd} branch={branch} title={title} command={command} />
+    <DetachedTerminal termId={termId} cwd={cwd} branch={branch} title={title} command={command} expectedGeneration={expectedGeneration} />
   </React.StrictMode>,
 );

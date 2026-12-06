@@ -54,7 +54,7 @@ export const DEFAULT_AGENT_CONTEXT: AgentContextCfg = { worktreeContext: true, r
    real defaults stay in TerminalPane rather than being duplicated here. */
 export const DEFAULT_TERM: TermCfg = {
   program: "", args: "", fontFamily: "", fontSize: 0, scrollback: 0,
-  cursor: "block", cursorBlink: true, bell: false, cwdWorktree: true, inheritEnv: true,
+  cursor: "", cursorBlink: true, bell: false, cwdWorktree: true, inheritEnv: true,
 };
 
 /* Defaults follow one rule: notify when a human is BLOCKING something, never

@@ -12,13 +12,14 @@
    to the popover window. */
 import type { Settings } from "../ipc";
 
-export type KeyScope = "Global" | "Worktree" | "Settings";
+export type KeyScope = "Global" | "Worktree" | "Agent" | "Settings";
 
 export interface KeyAction {
   id: string;
   label: string;
   scope: KeyScope;
-  /** the shipped binding, in the same normalized form as an override */
+  /** The shipped binding, in the same normalized form as an override.
+      Agent defaults gain Alt on non-Mac platforms when resolved. */
   def: string;
   /** shortcuts the app hard-codes for a reason (Escape dismisses things
       everywhere); listed so the page is complete, but not remappable */
@@ -66,14 +67,28 @@ export const KEY_ACTIONS: KeyAction[] = [
   { id: "layout-2", label: "Terminal layout", scope: "Worktree", def: "Mod+2" },
   { id: "layout-3", label: "Terminal + logs layout", scope: "Worktree", def: "Mod+3" },
   { id: "run-next", label: "Run next action", scope: "Worktree", def: "Enter" },
+  { id: "agent-focus", label: "Toggle terminal focus", scope: "Agent", def: "Mod+Enter" },
+  { id: "agent-navigator", label: "Toggle agent navigation", scope: "Agent", def: "Mod+Shift+b" },
+  { id: "agent-panel", label: "Toggle agent side panel", scope: "Agent", def: "Mod+\\" },
+  { id: "agent-palette", label: "Find agent or command", scope: "Agent", def: "Mod+Shift+p" },
+  { id: "agent-new-shell", label: "Open terminal tab", scope: "Agent", def: "Mod+t" },
+  { id: "agent-close-tab", label: "Close active terminal tab", scope: "Agent", def: "Mod+w" },
+  ...Array.from({ length: 9 }, (_, index): KeyAction => ({
+    id: `agent-tab-${index + 1}`, label: `Select terminal tab ${index + 1}`, scope: "Agent", def: `Mod+${index + 1}`,
+  })),
+  { id: "agent-split-right", label: "Split terminal to the right", scope: "Agent", def: "Mod+d" },
+  { id: "agent-split-down", label: "Split terminal below", scope: "Agent", def: "Mod+Shift+d" },
+  { id: "agent-find", label: "Find in terminal", scope: "Agent", def: "Mod+f" },
+  { id: "agent-zoom", label: "Maximize or restore terminal pane", scope: "Agent", def: "Mod+Shift+Enter" },
 ];
 
 /** The effective binding for every action: defaults with the user's overrides
-    applied. An override naming an action this build no longer has is ignored,
-    the same way an unknown experiment flag is. */
-export function resolveBindings(settings: Settings | null): Record<string, string> {
+    applied. Agent defaults add Alt outside macOS so Ctrl+W/D/F/T and other
+    terminal input stay available. Explicit overrides are preserved verbatim.
+    An override naming an action this build no longer has is ignored. */
+export function resolveBindings(settings: Settings | null, mac = navigator.platform.toLowerCase().includes("mac")): Record<string, string> {
   const out: Record<string, string> = {};
-  for (const a of KEY_ACTIONS) out[a.id] = a.def;
+  for (const a of KEY_ACTIONS) out[a.id] = !mac && a.scope === "Agent" ? a.def.replace(/^Mod\+/, "Mod+Alt+") : a.def;
   for (const [id, binding] of Object.entries(settings?.keybindings ?? {})) {
     const action = KEY_ACTIONS.find((a) => a.id === id);
     // A fixed action cannot be remapped even if a hand-edited config tries:
@@ -88,14 +103,24 @@ export function resolveBindings(settings: Settings | null): Record<string, strin
  *  Surfaced rather than prevented: two bindings can legitimately collide while
  *  someone is halfway through swapping them, and refusing the first edit makes
  *  the swap impossible. The page shows the clash; the resolver below decides
- *  which one actually fires. */
+ *  which one actually fires. Worktree and Agent bindings may share a key:
+ *  their views are mutually exclusive. Global bindings still conflict with
+ *  either view, and unknown action IDs retain conservative conflict reporting. */
 export function conflicts(bindings: Record<string, string>): Set<string> {
   const seen = new Map<string, string[]>();
   for (const [id, b] of Object.entries(bindings)) {
     seen.set(b, [...(seen.get(b) ?? []), id]);
   }
   const bad = new Set<string>();
-  for (const ids of seen.values()) if (ids.length > 1) ids.forEach((i) => bad.add(i));
+  const scopes = new Map(KEY_ACTIONS.map(action => [action.id, action.scope]));
+  for (const ids of seen.values()) {
+    for (let i = 0; i < ids.length; i++) for (let j = i + 1; j < ids.length; j++) {
+      const a = scopes.get(ids[i]), b = scopes.get(ids[j]);
+      if (a === "Worktree" && b === "Agent" || a === "Agent" && b === "Worktree") continue;
+      bad.add(ids[i]);
+      bad.add(ids[j]);
+    }
+  }
   return bad;
 }
 
@@ -103,10 +128,13 @@ export function conflicts(bindings: Record<string, string>): Set<string> {
  *
  *  On a conflict the FIRST action in registry order wins, deterministically —
  *  so a clash produces one consistent behaviour rather than one that depends
- *  on object key order. */
-export function actionFor(e: KeyboardEvent, bindings: Record<string, string>): string | null {
+ *  on object key order. A supplied scope includes only that view and Global
+ *  actions; omitting it preserves the original unscoped lookup. The caller
+ *  remains responsible for modal ownership and terminal-owned input keys. */
+export function actionFor(e: KeyboardEvent, bindings: Record<string, string>, activeScope?: KeyScope): string | null {
   const pressed = normalizeBinding(e);
   for (const a of KEY_ACTIONS) {
+    if (activeScope !== undefined && a.scope !== "Global" && a.scope !== activeScope) continue;
     if (bindings[a.id] === pressed) return a.id;
   }
   return null;

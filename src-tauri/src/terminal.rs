@@ -100,6 +100,7 @@ pub struct PtySession {
 struct ExitedBuffer {
     scrollback: Vec<u8>,
     seq: u64,
+    generation: u64,
     at: Instant,
 }
 
@@ -119,6 +120,7 @@ pub struct TermTable {
 #[serde(rename_all = "camelCase")]
 struct DataEvent<'a> {
     id: &'a str,
+    generation: u64,
     /// base64 of the raw PTY bytes (raw bytes aren't guaranteed valid UTF-8)
     data: String,
     /// cumulative byte cursor *after* this chunk
@@ -129,6 +131,7 @@ struct DataEvent<'a> {
 #[serde(rename_all = "camelCase")]
 struct ExitEvent<'a> {
     id: &'a str,
+    generation: u64,
 }
 
 /// Emitted only on a transition, so the attention queue re-renders when an
@@ -137,6 +140,7 @@ struct ExitEvent<'a> {
 #[serde(rename_all = "camelCase")]
 struct StateEvent<'a> {
     id: &'a str,
+    generation: u64,
     state: Activity,
 }
 
@@ -146,6 +150,9 @@ struct StateEvent<'a> {
 pub struct BufferSnapshot {
     pub buffer: String,
     pub seq: u64,
+    /// Identifies this process lifetime, including after its output is retained.
+    pub generation: u64,
+    pub running: bool,
 }
 
 /// The user's home directory, for "don't open in the worktree root".
@@ -289,7 +296,7 @@ fn looks_like_prompt(tail: &str, extra: &[String]) -> bool {
 /// sessions that are quiet.
 pub fn poll_states(app: &RuntimeContext) {
     let table = app.state::<TermTable>();
-    let mut changes: Vec<(String, Activity)> = Vec::new();
+    let mut changes: Vec<(String, u64, Activity)> = Vec::new();
     {
         let mut sessions = table.sessions.lock();
         for (id, sess) in sessions.iter_mut() {
@@ -313,12 +320,12 @@ pub fn poll_states(app: &RuntimeContext) {
             };
             if next != sess.activity {
                 sess.activity = next;
-                changes.push((id.clone(), next));
+                changes.push((id.clone(), sess.generation, next));
             }
         }
     }
     let changed = !changes.is_empty();
-    for (id, state) in changes {
+    for (id, generation, state) in changes {
         if state == Activity::Waiting {
             crate::notify::notify(
                 app,
@@ -328,7 +335,7 @@ pub fn poll_states(app: &RuntimeContext) {
                 "Open Canopod to respond to the agent.",
             );
         }
-        let _ = app.emit("terminal:state", &StateEvent { id: &id, state });
+        let _ = app.emit("terminal:state", &StateEvent { id: &id, generation, state });
     }
     if changed {
         crate::notify::refresh_badge(app);
@@ -600,6 +607,7 @@ pub fn open(
                             "terminal:data",
                             &DataEvent {
                                 id: &id,
+                                generation,
                                 data: b64(chunk),
                                 seq,
                             },
@@ -637,6 +645,7 @@ pub fn open(
                         ExitedBuffer {
                             scrollback: sess.scrollback.into_iter().collect(),
                             seq: sess.seq,
+                            generation,
                             at: Instant::now(),
                         },
                     );
@@ -646,12 +655,14 @@ pub fn open(
             }
         };
         if removed {
+            // A replacement may open after we release the table lock. Keep the
+            // old generation on the event so clients reject a delayed exit.
             crate::notify::refresh_badge(&app);
             persist_orphans(&app);
             let _ = app.emit_to(
                 crate::runtime::Audience::TerminalState,
                 "terminal:exit",
-                &ExitEvent { id: &id },
+                &ExitEvent { id: &id, generation },
             );
         }
     });
@@ -664,7 +675,7 @@ pub fn open(
 pub fn write(app: &RuntimeContext, table: &TermTable, id: &str, data: &str) -> Result<(), String> {
     // clone the writer handle out, then release the table lock BEFORE the
     // (potentially blocking) write — see the field comment on `writer`.
-    let (writer, answered) = {
+    let (writer, answered, generation) = {
         let mut sessions = table.sessions.lock();
         let sess = sessions.get_mut(id).ok_or("no such terminal")?;
         sess.last_activity = Instant::now();
@@ -676,10 +687,10 @@ pub fn write(app: &RuntimeContext, table: &TermTable, id: &str, data: &str) -> R
         if answered {
             sess.activity = Activity::Busy;
         }
-        (sess.writer.clone(), answered)
+        (sess.writer.clone(), answered, sess.generation)
     };
     report_answered(answered, || {
-        let _ = app.emit("terminal:state", &StateEvent { id, state: Activity::Busy });
+        let _ = app.emit("terminal:state", &StateEvent { id, generation, state: Activity::Busy });
     }, || crate::notify::refresh_badge(app));
     let mut w = writer.lock();
     w.write_all(data.as_bytes()).map_err(|e| e.to_string())?;
@@ -714,16 +725,23 @@ pub fn resize(table: &TermTable, id: &str, cols: u16, rows: u16) -> Result<(), S
 /// while its worktree wasn't selected can still be read. `None` only when the id
 /// was never opened (or has since been closed).
 pub fn get_buffer(table: &TermTable, id: &str) -> Option<BufferSnapshot> {
-    if let Some(s) = table.sessions.lock().get(id) {
+    // Keep the live-session lock until the retained-buffer lookup completes,
+    // so a restart cannot replace the process between these two observations.
+    let sessions = table.sessions.lock();
+    if let Some(s) = sessions.get(id) {
         let bytes: Vec<u8> = s.scrollback.iter().copied().collect();
         return Some(BufferSnapshot {
             buffer: b64(&bytes),
             seq: s.seq,
+            generation: s.generation,
+            running: true,
         });
     }
     table.exited.lock().get(id).map(|b| BufferSnapshot {
         buffer: b64(&b.scrollback),
         seq: b.seq,
+        generation: b.generation,
+        running: false,
     })
 }
 
@@ -954,6 +972,83 @@ pub fn store_image(table: &TermTable, id: &str, data: &[u8]) -> Result<String, S
 #[cfg(test)]
 mod tests {
     use super::{b64, kind_of, looks_like_prompt, strip_ansi};
+
+    /// Exercise the real PTY rather than only serializing a fabricated event:
+    /// attaches retain their generation, exit snapshots retain raw bytes, and
+    /// restarting the same tab gives every emitted event a distinct lifetime.
+    #[cfg(unix)]
+    #[tokio::test]
+    async fn pty_generations_survive_attach_exit_and_restart() {
+        use super::*;
+        use crate::runtime::{Audience, Host, RuntimeContext, RuntimePaths};
+        use std::sync::Arc;
+
+        #[derive(Default)]
+        struct Recorder(Mutex<Vec<(String, serde_json::Value)>>);
+        impl Host for Recorder {
+            fn interested(&self, _: Audience) -> bool { true }
+            fn publish(&self, _: Audience, name: &str, value: serde_json::Value) -> Result<(), String> {
+                self.0.lock().push((name.into(), value));
+                Ok(())
+            }
+            fn notify(&self, _: &str, _: &str, _: bool) -> Result<(), String> { Ok(()) }
+            fn badge(&self, _: &str, _: i64) {}
+        }
+        struct Cleanup(RuntimeContext);
+        impl Drop for Cleanup {
+            fn drop(&mut self) { close_all(&self.0); }
+        }
+        async fn wait_snapshot(app: &RuntimeContext, predicate: impl Fn(&BufferSnapshot) -> bool) -> BufferSnapshot {
+            tokio::time::timeout(Duration::from_secs(5), async {
+                loop {
+                    if let Some(snapshot) = get_buffer(app.state(), "fixture::shell#epoch") {
+                        if predicate(&snapshot) { return snapshot; }
+                    }
+                    tokio::time::sleep(Duration::from_millis(10)).await;
+                }
+            }).await.expect("PTY did not reach expected state")
+        }
+
+        let directory = tempfile::tempdir().unwrap();
+        let mut settings = crate::settings::Settings::default();
+        settings.embedded_terminal.program = "/bin/sh".into();
+        let recorder = Arc::new(Recorder::default());
+        let app = RuntimeContext::new(
+            crate::state::AppState::new(settings, crate::settings::RuntimeState::default()),
+            RuntimePaths { config: directory.path().into(), data: directory.path().into(), logs: directory.path().into() },
+            tokio::runtime::Handle::current(), recorder.clone(),
+        );
+        let _cleanup = Cleanup(app.clone());
+        let id = "fixture::shell#epoch";
+        let cwd = directory.path().to_str().unwrap();
+        let raw = b"\x1b[31mraw\xff\x1b[0m";
+        open(&app, app.state(), id, cwd, 80, 24, Some("printf '\\033[31mraw\\377\\033[0m'; read answer".into())).unwrap();
+        let first = wait_snapshot(&app, |s| s.running && base64::engine::general_purpose::STANDARD.decode(&s.buffer).unwrap().windows(raw.len()).any(|w| w == raw)).await;
+        open(&app, app.state(), id, cwd, 90, 30, Some("printf SHOULD_NOT_RUN".into())).unwrap();
+        assert_eq!(get_buffer(app.state(), id).unwrap().generation, first.generation, "attach must not restart");
+        resize(app.state(), id, 100, 32).unwrap();
+        write(&app, app.state(), id, "done\n").unwrap();
+        let ended = wait_snapshot(&app, |s| !s.running).await;
+        assert_eq!(ended.generation, first.generation);
+        let bytes = base64::engine::general_purpose::STANDARD.decode(&ended.buffer).unwrap();
+        assert!(bytes.windows(raw.len()).any(|w| w == raw), "raw ANSI and non-UTF8 bytes must survive exit");
+        assert!(!String::from_utf8_lossy(&bytes).contains("SHOULD_NOT_RUN"));
+        open(&app, app.state(), id, cwd, 80, 24, Some("printf replacement; read answer".into())).unwrap();
+        let second = wait_snapshot(&app, |s| s.running && s.generation != first.generation && s.seq > 0).await;
+        assert!(second.generation > first.generation);
+        tokio::time::timeout(Duration::from_secs(5), async {
+            loop {
+                let has_exit = recorder.0.lock().iter().any(|(name, value)| name == "terminal:exit" && value["generation"] == first.generation);
+                if has_exit { break; }
+                tokio::time::sleep(Duration::from_millis(10)).await;
+            }
+        }).await.expect("first lifetime exit must be observable");
+        for (name, value) in recorder.0.lock().iter().filter(|(name, _)| name.starts_with("terminal:")) {
+            let generation = value["generation"].as_u64().expect("terminal event generation");
+            assert!(generation == first.generation || generation == second.generation, "unexpected epoch in {name}");
+        }
+        assert!(get_buffer(app.state(), id).unwrap().running, "old exit must not remove replacement");
+    }
 
     #[test]
     fn a_reaped_session_is_never_killed_again() {

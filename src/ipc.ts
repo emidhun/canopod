@@ -11,6 +11,23 @@ import type { GitMeta, LogLine, RepoNode, SubmoduleStatus, SvcStatus } from "./t
 const listen = <T,>(event: string, cb: (e: { payload: T }) => void): Promise<UnlistenFn> =>
   getCurrentWebviewWindow().listen<T>(event, cb);
 
+// A tab can close while its first open is still in flight. Native commands are
+// scheduled independently, so preserve invocation order for lifecycle changes
+// to one id. Otherwise close could finish first and the delayed open would
+// leave a process with no tab. Streaming input/output is never queued here.
+const terminalLifecycle = new Map<string, Promise<void>>();
+function sequenceTerminalLifecycle(id: string, run: () => Promise<void>): Promise<void> {
+  const result = (terminalLifecycle.get(id) ?? Promise.resolve()).then(run);
+  // The queue tail always settles successfully; failures still reach the
+  // original caller, but cannot prevent a later close or restart from running.
+  const tail = result.then(() => {}, () => {});
+  terminalLifecycle.set(id, tail);
+  void tail.then(() => {
+    if (terminalLifecycle.get(id) === tail) terminalLifecycle.delete(id);
+  });
+  return result;
+}
+
 export interface ServiceCfg {
   id: string;
   name: string;
@@ -357,11 +374,11 @@ export const ipc = {
   // `data` on read events is base64 of the raw PTY bytes.
   terminalStoreImage: (id: string, data: number[]) => invoke<string>("terminal_store_image", { id, data }),
   terminalOpen: (id: string, cwd: string, cols: number, rows: number, command?: string) =>
-    invoke<void>("terminal_open", { id, cwd, cols, rows, command: command ?? null }),
+    sequenceTerminalLifecycle(id, () => invoke<void>("terminal_open", { id, cwd, cols, rows, command: command ?? null })),
   terminalWrite: (id: string, data: string) => invoke<void>("terminal_write", { id, data }),
   terminalResize: (id: string, cols: number, rows: number) => invoke<void>("terminal_resize", { id, cols, rows }),
   terminalGetBuffer: (id: string) => invoke<TerminalSnapshot | null>("terminal_get_buffer", { id }),
-  terminalClose: (id: string) => invoke<void>("terminal_close", { id }),
+  terminalClose: (id: string) => sequenceTerminalLifecycle(id, () => invoke<void>("terminal_close", { id })),
   /** write .canopod/context.md (creates the dir + a self-ignoring .gitignore, never clobbering it) */
   writeWorktreeContext: (wtPath: string, contents: string) =>
     invoke<void>("write_worktree_context", { wtPath, contents }),
@@ -485,6 +502,8 @@ export interface OpEvent {
 }
 export interface TerminalDataEvent {
   id: string;
+  /** Backend process lifetime; a restart keeps the tab id but changes this. */
+  generation: number;
   /** base64 of raw PTY bytes */
   data: string;
   /** cumulative byte cursor after this chunk */
@@ -492,12 +511,14 @@ export interface TerminalDataEvent {
 }
 export interface TerminalExitEvent {
   id: string;
+  generation: number;
 }
 /** A live agent PTY is either working or blocked on a human. "idle" is the
     absence of a running session, which the store derives from `running` — the
     backend never reports it, because nothing can observe it. */
 export interface TerminalStateEvent {
   id: string;
+  generation: number;
   state: "busy" | "waiting";
 }
 
@@ -508,6 +529,8 @@ export interface DiskEvent extends DiskUsage {
 export interface TerminalSnapshot {
   buffer: string;
   seq: number;
+  generation: number;
+  running: boolean;
 }
 
 export const on = {

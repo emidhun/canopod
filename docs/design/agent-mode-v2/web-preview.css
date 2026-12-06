@@ -1,0 +1,353 @@
+/* Preview is a peer of terminal tabs and can share their workspace. */
+.iterm-workspace-content {
+  display:flex;
+  flex:1;
+  flex-direction:row;
+  align-items:stretch;
+  min-width:0;
+  min-height:0;
+  width:100%;
+  position:relative;
+  overflow:hidden;
+  background:#15171b;
+}
+.iterm-workspace-content > [hidden] { display:none!important; }
+.iterm-terminal-content {
+  display:flex;
+  flex-direction:column;
+  flex:var(--iterm-terminal-ratio,1) 1 0;
+  min-width:0;
+  min-height:0;
+  height:100%;
+  overflow:hidden;
+  background:#15171b;
+}
+.iterm-terminal-content > .iterm-panes { flex:1; min-width:0; min-height:0; }
+.iterm-terminal-content > .iterm-find { flex:none; }
+.iterm-preview {
+  display:flex;
+  flex-direction:column;
+  flex:var(--iterm-preview-ratio,1) 1 0;
+  min-width:0;
+  min-height:0;
+  height:100%;
+  overflow:hidden;
+  background:var(--bg);
+  color:var(--ink);
+  font-family:var(--sans);
+}
+.iterm-surface.preview-mode .iterm-preview { flex:1 1 0; }
+.iterm-surface.preview-mode > .iterm-statusbar { display:none; }
+.iterm-surface.preview-mode > .iterm-toolbar { display:none; }
+
+/* A narrow handle provides separation without introducing another panel header. */
+.iterm-preview-divider {
+  display:flex;
+  align-items:center;
+  justify-content:center;
+  position:relative;
+  flex:0 0 5px;
+  width:5px;
+  min-width:5px;
+  min-height:0;
+  margin:0;
+  padding:0;
+  border:0;
+  background:var(--line);
+  cursor:col-resize;
+  touch-action:none;
+  user-select:none;
+  z-index:3;
+  outline:none;
+}
+.iterm-preview-divider::after { content:''; width:1px; height:30px; border-radius:1px; background:var(--faint); opacity:.48; }
+.iterm-preview-divider:hover { background:color-mix(in srgb,var(--accent) 26%,var(--line)); }
+.iterm-preview-divider:focus-visible { background:var(--accent); outline:2px solid var(--accent); outline-offset:-2px; }
+.iterm-preview-divider:focus-visible::after { background:var(--accent-ink); opacity:.9; }
+.iterm-preview-divider[aria-orientation='horizontal'] { width:100%; min-width:0; height:5px; min-height:5px; flex-basis:5px; cursor:row-resize; }
+.iterm-preview-divider[aria-orientation='horizontal']::after { width:30px; height:1px; }
+
+/* Browser controls remain compact; the rendered app gets the space. */
+.iterm-preview-toolbar {
+  display:flex;
+  align-items:center;
+  flex:none;
+  gap:8px;
+  min-width:0;
+  min-height:39px;
+  height:39px;
+  padding:5px 9px;
+  border-bottom:1px solid var(--line);
+  background:var(--panel);
+  color:var(--muted);
+}
+.iterm-preview-address {
+  display:flex;
+  align-items:center;
+  flex:1;
+  gap:7px;
+  min-width:0;
+  height:28px;
+  padding:4px 8px;
+  border:1px solid var(--line);
+  border-radius:5px;
+  background:var(--input);
+  color:var(--muted);
+  font:11px/1.5 var(--mono);
+  white-space:nowrap;
+  overflow:hidden;
+}
+.iterm-preview-address > .icon { width:13px; height:13px; flex:none; color:var(--faint); }
+.iterm-preview-address > span:not(.iterm-preview-demo),
+.iterm-preview-address > code { min-width:0; overflow:hidden; text-overflow:ellipsis; }
+.iterm-preview-address > input {
+  flex:1;
+  width:100%;
+  min-width:0;
+  padding:0;
+  border:0;
+  background:transparent;
+  color:inherit;
+  font:inherit;
+  outline:none;
+}
+.iterm-preview-address:focus-within { border-color:var(--accent); box-shadow:0 0 0 1px color-mix(in srgb,var(--accent) 25%,transparent); }
+.iterm-preview-demo {
+  display:inline-flex;
+  align-items:center;
+  gap:4px;
+  flex:none;
+  margin-left:auto;
+  padding:1px 5px;
+  border-radius:3px;
+  color:var(--faint);
+  background:var(--raised);
+  font:9px/1.5 var(--sans);
+  white-space:nowrap;
+}
+.iterm-preview-controls { display:flex; align-items:center; flex:none; gap:3px; }
+.iterm-preview-controls > button,
+.iterm-preview-toolbar > button {
+  display:inline-flex;
+  align-items:center;
+  justify-content:center;
+  flex:none;
+  gap:5px;
+  height:27px;
+  min-height:27px;
+  min-width:27px;
+  margin:0;
+  padding:4px 7px;
+  border:1px solid transparent;
+  border-radius:4px;
+  background:transparent;
+  color:var(--muted);
+  font:11px/1.4 var(--sans);
+  white-space:nowrap;
+  cursor:pointer;
+}
+.iterm-preview-controls > button:hover,
+.iterm-preview-toolbar > button:hover { color:var(--ink); background:var(--raised); }
+.iterm-preview-controls > button[aria-pressed='true'],
+.iterm-preview-controls > button.active { color:var(--accent); background:var(--accent-soft); }
+.iterm-preview-controls > button:focus-visible,
+.iterm-preview-toolbar > button:focus-visible { outline:2px solid var(--accent); outline-offset:1px; }
+.iterm-preview-controls .icon,
+.iterm-preview-toolbar > button .icon { width:14px; height:14px; flex:none; }
+.iterm-preview-content {
+  display:flex;
+  flex-direction:column;
+  align-items:stretch;
+  flex:1;
+  min-width:0;
+  min-height:0;
+  overflow:auto;
+  overscroll-behavior:contain;
+  padding:30px;
+  background:#eef1f5;
+  container-type:inline-size;
+  container-name:web-preview;
+}
+.iterm-preview-status {
+  display:flex;
+  align-items:center;
+  justify-content:space-between;
+  flex:none;
+  gap:12px;
+  min-width:0;
+  min-height:23px;
+  height:23px;
+  padding:3px 10px;
+  border-top:1px solid var(--line);
+  background:var(--bg);
+  color:var(--faint);
+  font:9px/1.5 var(--sans);
+  white-space:nowrap;
+  overflow:hidden;
+}
+.iterm-preview-status > span { min-width:0; overflow:hidden; text-overflow:ellipsis; }
+.iterm-preview-status .icon { width:10px; height:10px; flex:none; }
+.iterm-preview-status > .spacer { flex:1; }
+.iterm-preview-tab-wrap { min-width:100px; max-width:160px; }
+.iterm-preview-tab-wrap.active { background:#203137; box-shadow:inset 0 -2px #65cbd0; }
+.iterm-preview-tab[aria-selected='true'] { color:#90d9d9; }
+.iterm-preview-tab .iterm-tab-icon { color:#72b8bc; }
+
+/* Existing sample applications scale to a real preview surface, rather than a thumbnail. */
+.iterm-preview-content > .mini-app {
+  flex:none;
+  width:100%;
+  min-width:0;
+  min-height:calc(100% - 1px);
+  max-width:1120px;
+  margin:0 auto;
+  border:1px solid var(--mini-line,#e1e5eb);
+  border-radius:9px;
+  background:var(--mini-bg,#fff);
+  box-shadow:0 3px 16px #24304408;
+}
+.iterm-preview-content .mini-app > header { gap:10px; min-height:61px; padding:16px 25px; font-size:13px; }
+.iterm-preview-content .mini-app > header strong { font-size:16px; }
+.iterm-preview-content .mini-app > header > span:last-child { font-size:12px; }
+.iterm-preview-content .mini-logo { width:27px; height:27px; min-width:27px; display:inline-flex; align-items:center; justify-content:center; border-radius:7px; font-size:14px; }
+.iterm-preview-content .mini-logo .icon { width:17px; height:17px; }
+.iterm-preview-content .mini-page { max-width:960px; margin:0 auto; padding:35px 33px 38px; }
+.iterm-preview-content .mini-breadcrumb { margin-bottom:20px; color:var(--mini-muted); font-size:11px; line-height:1.5; }
+.iterm-preview-content .mini-title { align-items:center; gap:18px; }
+.iterm-preview-content .mini-page h2 { font-size:29px; line-height:1.3; letter-spacing:-.045em; }
+.iterm-preview-content .mini-page > p { margin:10px 0 27px; font-size:13px; line-height:1.7; }
+.iterm-preview-content .mini-app .mini-btn { min-height:34px; padding:8px 12px; border-radius:5px; font-size:12px; }
+.iterm-preview-content .mini-table { margin:26px 0 17px; border-radius:7px; }
+.iterm-preview-content .mini-table > div { grid-template-columns:minmax(0,1.15fr) minmax(0,1fr) 84px; gap:16px; min-height:58px; padding:17px 18px; font-size:13px; line-height:1.6; }
+.iterm-preview-content .mini-table > div:first-child { min-height:46px; padding-top:13px; padding-bottom:13px; font-size:11px; }
+.iterm-preview-content .mini-status { font-size:10px; padding:3px 7px; line-height:1.5; }
+.iterm-preview-content .mini-page > small { margin-top:17px; font-size:11px; }
+.iterm-preview-content .mini-settings-row { padding:23px 0; gap:22px; font-size:13px; }
+.iterm-preview-content .mini-settings-row strong { font-size:14px; }
+.iterm-preview-content .mini-settings-row span { margin-top:6px; font-size:12px; line-height:1.6; }
+.iterm-preview-content .mini-settings-row select { max-width:150px; min-height:34px; padding:7px 9px; font-size:12px; }
+.iterm-preview-content .mini-settings-row input[type='checkbox'] { width:17px; height:17px; }
+.iterm-preview-content .mini-label { margin-top:22px; font-size:12px; gap:9px; }
+.iterm-preview-content .mini-label input { min-height:38px; padding:9px 11px; font-size:13px; }
+.iterm-preview-content .mini-search { margin:20px 0 15px; padding:10px 12px; min-height:39px; }
+.iterm-preview-content .mini-search input { font-size:13px; }
+.iterm-preview-content .mini-search > .icon { width:15px; height:15px; }
+.iterm-preview-content .mini-branch { min-height:54px; padding:14px 12px; gap:10px; font-size:12px; }
+.iterm-preview-content .mini-branch .icon { width:14px; height:14px; }
+.iterm-preview-content .mini-branch small { font-size:11px; }
+.iterm-preview-content .mini-service { min-height:80px; padding:19px 0; gap:15px; }
+.iterm-preview-content .mini-service b { font-size:14px; }
+.iterm-preview-content .mini-service small { margin-top:6px; font-size:12px; }
+.iterm-preview-content > .preview-offline { flex:1; display:flex; flex-direction:column; align-items:center; justify-content:center; gap:12px; max-width:390px; margin:auto; padding:30px; text-align:center; background:var(--bg); color:var(--ink); border:1px solid var(--line); border-radius:10px; }
+.iterm-preview-content .preview-offline h3 { margin:0; font-size:19px; }
+.iterm-preview-content .preview-offline p { color:var(--muted); font-size:12px; line-height:1.7; }
+.iterm-preview-content .preview-offline > .icon { width:27px; height:27px; color:var(--faint); }
+
+/* Full-window preview still has the terminal tab row and a visible restore control. */
+.iterm-surface.preview-fullscreen {
+  position:fixed!important;
+  inset:0!important;
+  z-index:150;
+  display:flex;
+  flex-direction:column;
+  width:100vw!important;
+  height:100dvh!important;
+  min-width:0;
+  min-height:0;
+  max-width:none;
+  max-height:none;
+  margin:0!important;
+  border:0;
+  border-radius:0;
+  background:var(--bg);
+  box-shadow:none;
+}
+.iterm-surface.preview-fullscreen > .iterm-tabbar { height:36px; min-height:36px; flex:none; }
+.iterm-surface.preview-fullscreen > .iterm-toolbar,
+.iterm-surface.preview-fullscreen > .iterm-statusbar { display:none; }
+.iterm-surface.preview-fullscreen .iterm-preview-content { padding:34px; }
+.iterm-surface.preview-fullscreen .iterm-preview { flex:1; }
+.iterm-surface.preview-fullscreen .iterm-preview-toolbar { min-height:41px; height:41px; }
+.iterm-surface.preview-fullscreen .iterm-preview-controls > [data-terminal-action*='fullscreen'] { border-color:var(--line); background:var(--raised); color:var(--ink); }
+
+@container web-preview (max-width:650px) {
+  .iterm-preview-content .mini-app > header { min-height:53px; padding:13px 20px; }
+  .iterm-preview-content .mini-app > header strong { font-size:14px; }
+  .iterm-preview-content .mini-app > header > span:last-child { font-size:11px; }
+  .iterm-preview-content .mini-page { padding:27px 23px 30px; }
+  .iterm-preview-content .mini-page h2 { font-size:25px; }
+  .iterm-preview-content .mini-breadcrumb { font-size:10px; margin-bottom:18px; }
+  .iterm-preview-content .mini-page > p { font-size:12px; }
+  .iterm-preview-content .mini-table > div { gap:11px; grid-template-columns:minmax(0,1.1fr) minmax(0,1fr) 65px; padding:15px 12px; font-size:11px; }
+  .iterm-preview-content .mini-table > div:first-child { font-size:10px; }
+  .iterm-preview-content .mini-status { font-size:9px; padding:3px 5px; }
+  .iterm-preview-content .mini-app .mini-btn { font-size:11px; min-height:32px; padding:7px 10px; }
+}
+@container web-preview (max-width:420px) {
+  .iterm-preview-content .mini-app > header { padding:12px 15px; gap:8px; }
+  .iterm-preview-content .mini-page { padding:24px 16px 28px; }
+  .iterm-preview-content .mini-page h2 { font-size:23px; }
+  .iterm-preview-content .mini-title { gap:10px; flex-wrap:wrap; }
+  .iterm-preview-content .mini-title .mini-btn { min-height:31px; font-size:10px; }
+  .iterm-preview-content .mini-table { margin-top:21px; }
+  .iterm-preview-content .mini-table > div { grid-template-columns:minmax(0,1.1fr) minmax(0,1fr) 51px; gap:7px; padding:14px 9px; font-size:10px; }
+  .iterm-preview-content .mini-table > div:first-child { font-size:9px; }
+  .iterm-preview-content .mini-status { padding:2px 4px; font-size:8px; }
+  .iterm-preview-content .mini-settings-row { gap:12px; padding:19px 0; }
+  .iterm-preview-content .mini-settings-row strong { font-size:12px; }
+  .iterm-preview-content .mini-settings-row span { font-size:11px; }
+  .iterm-preview-content .mini-settings-row select { max-width:112px; font-size:11px; }
+  .iterm-preview-content .mini-service b { font-size:12px; }
+  .iterm-preview-content .mini-service small { font-size:11px; }
+}
+@media (max-width:1050px) {
+  .iterm-preview-content { padding:20px; }
+  .iterm-preview-toolbar { gap:5px; padding-left:7px; padding-right:7px; }
+  .iterm-preview-controls { gap:1px; }
+  .iterm-preview-controls > button { padding-left:5px; padding-right:5px; font-size:10px; }
+}
+@media (max-width:760px) {
+  .iterm-surface.preview-split .iterm-workspace-content { flex-direction:column; }
+  .iterm-surface.preview-split .iterm-terminal-content,
+  .iterm-surface.preview-split .iterm-preview { width:100%; height:auto; min-height:0; }
+  .iterm-surface.preview-split .iterm-preview-divider { width:100%; min-width:0; min-height:5px; height:5px; flex-basis:5px; cursor:row-resize; }
+  .iterm-surface.preview-split .iterm-preview-divider::after { width:30px; height:1px; }
+  .iterm-preview-content { padding:17px; }
+  .iterm-surface.preview-fullscreen .iterm-preview-content { padding:20px; }
+  .iterm-preview-demo { font-size:8px; padding-left:4px; padding-right:4px; }
+  .iterm-preview-address { gap:5px; padding-left:6px; padding-right:6px; font-size:10px; }
+  .iterm-preview-controls > button { min-width:26px; font-size:10px; }
+}
+@media (max-width:480px) {
+  .iterm-preview-toolbar { min-height:38px; height:38px; padding:5px 6px; gap:4px; }
+  .iterm-preview-controls { gap:0; }
+  .iterm-preview-controls > button { min-width:25px; padding:4px 5px; font-size:9px; gap:3px; }
+  .iterm-preview-controls > button .icon { width:13px; height:13px; }
+  .iterm-preview-address { min-width:40px; font-size:9px; }
+  .iterm-preview-demo { font-size:8px; }
+  .iterm-preview-content { padding:11px; }
+  .iterm-surface.preview-fullscreen .iterm-preview-content { padding:13px; }
+  .iterm-preview-content > .mini-app { border-radius:6px; }
+  .iterm-preview-status { height:22px; min-height:22px; padding:3px 7px; gap:7px; font-size:8px; }
+  .iterm-preview-tab-wrap { min-width:83px; max-width:112px; }
+}
+@media (pointer:coarse) {
+  .iterm-preview-divider { flex-basis:8px; width:8px; min-width:8px; }
+  .iterm-preview-divider[aria-orientation='horizontal'],
+  .iterm-surface.preview-split .iterm-preview-divider[aria-orientation='horizontal'] { flex-basis:8px; height:8px; min-height:8px; }
+  .iterm-preview-controls > button { min-height:29px; height:29px; }
+}
+
+/* A split pane can be narrow even on a large monitor. Keep every browser action visible. */
+.iterm-preview { container-type:inline-size; container-name:web-preview-pane; }
+@container web-preview-pane (max-width:620px) {
+  .iterm-preview-toolbar { flex-wrap:wrap; align-content:center; height:auto; min-height:70px; gap:5px; padding:5px 7px; }
+  .iterm-preview-address { flex:1 0 100%; width:100%; min-width:0; height:27px; }
+  .iterm-preview-controls { flex:1 0 100%; width:100%; justify-content:flex-end; flex-wrap:wrap; gap:2px; }
+  .iterm-preview-controls > button { min-height:26px; height:26px; min-width:24px; padding:4px; gap:3px; font-size:10px; }
+}
+
+/* Full-window mode must keep the narrow browser toolbar's two rows intact. */
+@container web-preview-pane (max-width:620px) {
+  .iterm-surface.preview-fullscreen .iterm-preview-toolbar { height:auto; min-height:70px; }
+}
